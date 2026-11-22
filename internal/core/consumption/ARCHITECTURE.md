@@ -47,10 +47,26 @@ makes only the current period spendable. Failures roll back issuance together;
 exact reductions remain a recovery path when pending issuance would overflow.
 Period history retains the applied revision, carry, and skipped-period count.
 
-Custom UTC schedules are one connected slice, not the complete flexible
-allowance capability. Local timezone schedules, subscription-period alignment,
-and reusable plan/segment defaults remain undelivered V1 work. Consumel organization-plan operation allowances and billing
-periods belong to separate organization billing state.
+Reusable allowance plans are environment-scoped and own one immutable meter,
+key, and UTC recurrence interval. Immutable plan revisions carry quantities,
+rollover, enabled state, name, publication time, and actor. Customer revisions
+select an inherited plan or explicit direct/override settings. Direct writes
+retain the plan association for restoration; detaching copies the latest
+chosen settings and clears the association. Switching intervals uses a new plan
+and begins at the next renewal without changing the current grant.
+
+Plan readers take shared row locks after the balance lock; plan editors and
+archive take the plan write lock without locking balances. Publication time is
+captured after locking. Logical period boundaries select the applicable plan
+revision; first assignment snapshots a minimum selected version. Recovery folds
+untouched periods by revision transitions rather than elapsed periods. Period
+history records the actual plan revision and actor. Archived history stays
+readable; archive rejects retained associations and current/pending inherited
+sources, and keys remain reserved.
+
+V1 recurring schedules use UTC only. Subscription-period alignment, wider
+segment assignment, and organization billing periods remain separate work.
+Consumel organization-plan operation allowances belong to organization billing.
 
 ## Reads and operational visibility
 

@@ -25,6 +25,15 @@ func NewAllowanceRepository(pool *pgxpool.Pool) *AllowanceRepository {
 }
 
 func (r *AllowanceRepository) Save(ctx context.Context, env uuid.UUID, customer, meter string, source consumptionmodels.BalanceMutationSource, input consumptionmodels.AllowanceRequest) (consumptionmodels.Allowance, error) {
+	return r.save(ctx, env, customer, meter, source, input, nil)
+}
+func (r *AllowanceRepository) Assign(ctx context.Context, env uuid.UUID, customer, meter string, source consumptionmodels.BalanceMutationSource, assignment consumptionmodels.AllowanceSourceRequest) (consumptionmodels.Allowance, error) {
+	if !validAllowanceActor(source) {
+		return consumptionmodels.Allowance{}, consumptionmodels.ErrAllowanceInvalid
+	}
+	return r.save(ctx, env, customer, meter, source, consumptionmodels.AllowanceRequest{StartsAt: assignment.StartsAt, Version: assignment.Version}, &assignment)
+}
+func (r *AllowanceRepository) save(ctx context.Context, env uuid.UUID, customer, meter string, source consumptionmodels.BalanceMutationSource, input consumptionmodels.AllowanceRequest, assignment *consumptionmodels.AllowanceSourceRequest) (consumptionmodels.Allowance, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return consumptionmodels.Allowance{}, err
@@ -52,6 +61,70 @@ func (r *AllowanceRepository) Save(ctx context.Context, env uuid.UUID, customer,
 		return consumptionmodels.Allowance{}, err
 	}
 	policy, err := q.AllowanceByBalance(ctx, balance.ID)
+	var planID pgtype.UUID
+	var planVersion *int64
+	sourceKind := "direct"
+	if err == nil {
+		sourceKind = allowanceWriteSourceKind(policy.AssignedPlanID.Valid)
+	}
+	if assignment != nil {
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return consumptionmodels.Allowance{}, err
+		}
+		if assignment.PlanKey != nil {
+			plan, e := q.AllowancePlanByKey(ctx, consumptiondb.AllowancePlanByKeyParams{ProjectEnvironmentID: env, PlanKey: *assignment.PlanKey})
+			if errors.Is(e, pgx.ErrNoRows) {
+				return consumptionmodels.Allowance{}, consumptionmodels.ErrAllowancePlanNotFound
+			}
+			if e != nil {
+				return consumptionmodels.Allowance{}, e
+			}
+			locked, e := q.LockAllowancePlanByID(ctx, plan.ID)
+			if e != nil {
+				return consumptionmodels.Allowance{}, e
+			}
+			if locked.ArchivedAt.Valid || locked.ProjectEnvironmentID != env || locked.MeterID != subject.MeterID {
+				return consumptionmodels.Allowance{}, consumptionmodels.ErrAllowancePlanNotFound
+			}
+			// Reload after the shared lock so a waiting assignment cannot snapshot a
+			// revision that a preceding editor has already replaced.
+			plan, e = q.AllowancePlanByKey(ctx, consumptiondb.AllowancePlanByKeyParams{ProjectEnvironmentID: env, PlanKey: *assignment.PlanKey})
+			if e != nil {
+				return consumptionmodels.Allowance{}, e
+			}
+			input.Quantity = plan.Quantity
+			input.RolloverCap = plan.RolloverCap
+			input.Enabled = plan.Enabled
+			input.IntervalUnit = plan.IntervalUnit
+			input.IntervalCount = plan.IntervalCount
+			planID = pgtype.UUID{Bytes: plan.ID, Valid: true}
+			planVersion = &plan.Version
+			sourceKind = "plan"
+		} else {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return consumptionmodels.Allowance{}, consumptionmodels.ErrAllowanceNotFound
+			}
+			timeline, e := loadAllowanceTimeline(ctx, q, policy.ID)
+			if e != nil {
+				return consumptionmodels.Allowance{}, e
+			}
+			copy, e := timeline.viewRevision(policy.NextPeriodAt.Time)
+			if e != nil {
+				return consumptionmodels.Allowance{}, e
+			}
+			input.Quantity = copy.Quantity
+			input.RolloverCap = copy.RolloverCap
+			input.Enabled = copy.Enabled
+			input.IntervalUnit = copy.IntervalUnit
+			input.IntervalCount = copy.IntervalCount
+			sourceKind = "direct"
+		}
+		validated, e := input.Validate()
+		if e != nil {
+			return consumptionmodels.Allowance{}, e
+		}
+		input = validated
+	}
 	var effective time.Time
 	scheduleAnchor := input.StartsAt
 	switch {
@@ -101,8 +174,13 @@ func (r *AllowanceRepository) Save(ctx context.Context, env uuid.UUID, customer,
 	if err != nil {
 		return consumptionmodels.Allowance{}, err
 	}
-	if err = q.InsertAllowanceRevision(ctx, consumptiondb.InsertAllowanceRevisionParams{AllowanceID: policy.ID, Version: policy.Version, EffectiveAt: timestamp(&effective), Quantity: input.Quantity, RolloverCap: input.RolloverCap, Enabled: input.Enabled, SourceType: source.Type, SourceID: source.ActorID, IntervalUnit: input.IntervalUnit, IntervalCount: input.IntervalCount, ScheduleAnchorAt: timestamp(&scheduleAnchor)}); err != nil {
+	if err = q.InsertAllowanceRevision(ctx, consumptiondb.InsertAllowanceRevisionParams{AllowanceID: policy.ID, Version: policy.Version, EffectiveAt: timestamp(&effective), Quantity: input.Quantity, RolloverCap: input.RolloverCap, Enabled: input.Enabled, SourceType: source.Type, SourceID: source.ActorID, IntervalUnit: input.IntervalUnit, IntervalCount: input.IntervalCount, ScheduleAnchorAt: timestamp(&scheduleAnchor), SourceKind: sourceKind, PlanID: planID, PlanVersion: planVersion}); err != nil {
 		return consumptionmodels.Allowance{}, err
+	}
+	if assignment != nil {
+		if err = q.AssignAllowancePlan(ctx, consumptiondb.AssignAllowancePlanParams{ID: policy.ID, AssignedPlanID: planID}); err != nil {
+			return consumptionmodels.Allowance{}, err
+		}
 	}
 	if err = reconcileAllowance(ctx, tx, q, balance.ID); err != nil {
 		return consumptionmodels.Allowance{}, err
@@ -158,22 +236,33 @@ func allowanceView(ctx context.Context, q *consumptiondb.Queries, balanceID uuid
 		return consumptionmodels.Allowance{}, err
 	}
 	result := consumptionmodels.Allowance{ID: p.ID, StartsAt: p.AnchorAt.Time, NextPeriodAt: p.NextPeriodAt.Time, Version: p.Version}
-	current, err := q.EffectiveAllowanceRevision(ctx, consumptiondb.EffectiveAllowanceRevisionParams{AllowanceID: p.ID, EffectiveAt: at})
-	if err == nil {
-		result.Current = allowanceRevision(current)
-	} else if !errors.Is(err, pgx.ErrNoRows) {
+	timeline, err := loadAllowanceTimeline(ctx, q, p.ID)
+	if err != nil {
 		return result, err
 	}
-	pending, err := q.PendingAllowanceRevision(ctx, consumptiondb.PendingAllowanceRevisionParams{AllowanceID: p.ID, EffectiveAt: at})
-	if err == nil {
-		result.Pending = allowanceRevision(pending)
-	} else if !errors.Is(err, pgx.ErrNoRows) {
+	if p.AssignedPlanID.Valid {
+		identity, e := q.AllowancePlanHistoryIdentity(ctx, uuid.UUID(p.AssignedPlanID.Bytes))
+		if e != nil {
+			return result, e
+		}
+		result.AssignedPlan = &consumptionmodels.AllowanceAssignedPlan{Key: identity.PlanKey, Name: identity.Name}
+	}
+	result.Current, err = timeline.viewRevision(at.Time)
+	if err != nil && !errors.Is(err, consumptionmodels.ErrAllowanceNotFound) {
 		return result, err
+	}
+	next, e := timeline.viewRevision(p.NextPeriodAt.Time)
+	if e != nil {
+		return result, e
+	}
+	if result.Current == nil || next.Version != result.Current.Version || !equalPlanVersions(next.PlanVersion, result.Current.PlanVersion) {
+		next.EffectiveAt = p.NextPeriodAt.Time
+		result.Pending = next
 	}
 	return result, nil
 }
 func allowanceRevision(r consumptiondb.AllowanceRevision) *consumptionmodels.AllowanceRevision {
-	return &consumptionmodels.AllowanceRevision{Version: r.Version, EffectiveAt: r.EffectiveAt.Time, Quantity: r.Quantity, RolloverCap: r.RolloverCap, Enabled: r.Enabled, IntervalUnit: r.IntervalUnit, IntervalCount: r.IntervalCount, ScheduleAnchorAt: r.ScheduleAnchorAt.Time}
+	return &consumptionmodels.AllowanceRevision{Version: r.Version, EffectiveAt: r.EffectiveAt.Time, Quantity: r.Quantity, RolloverCap: r.RolloverCap, Enabled: r.Enabled, SourceKind: r.SourceKind, IntervalUnit: r.IntervalUnit, IntervalCount: r.IntervalCount, ScheduleAnchorAt: r.ScheduleAnchorAt.Time}
 }
 
 // The caller holds the balance row. Period identity, grant creation, projection,
@@ -197,37 +286,22 @@ func reconcileAllowance(ctx context.Context, tx pgx.Tx, q *consumptiondb.Queries
 	if p.NextPeriodAt.Time.After(at.Time) {
 		return nil
 	}
-	revision, err := q.EffectiveAllowanceRevision(ctx, consumptiondb.EffectiveAllowanceRevisionParams{AllowanceID: p.ID, EffectiveAt: at})
+	timeline, err := loadAllowanceTimeline(ctx, q, p.ID)
 	if err != nil {
 		return err
 	}
-	schedule := consumptionmodels.AllowanceSchedule{Unit: revision.IntervalUnit, Count: revision.IntervalCount, Anchor: revision.ScheduleAnchorAt.Time}
-	start, end, index, err := schedule.Period(at.Time)
+	last, lastErr := q.LastAllowancePeriod(ctx, p.ID)
+	if lastErr != nil && !errors.Is(lastErr, pgx.ErrNoRows) {
+		return lastErr
+	}
+	issue, err := timeline.issuance(p.NextPeriodAt.Time, at.Time, last.RemainingQuantity, lastErr == nil)
 	if err != nil {
 		return err
 	}
-	_, _, dueIndex, err := schedule.Period(p.NextPeriodAt.Time)
-	if err != nil {
-		return err
-	}
-	last, err := q.LastAllowancePeriod(ctx, p.ID)
-	var carry int64
-	skipped := index
-	if err == nil {
-		skipped = index - dueIndex
-		if skipped < 0 {
-			return consumptionmodels.ErrAllowanceInvalid
-		}
-		if revision.Enabled {
-			carry = consumptionmodels.AdvanceCarry(last.RemainingQuantity, revision.Quantity, revision.RolloverCap, skipped)
-		}
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
-	quantity := int64(0)
+	revision := issue.resolved.revision
+	start, end, quantity, carry, skipped := issue.start, issue.end, issue.quantity, issue.carry, issue.skipped
 	var grantID pgtype.UUID
 	if revision.Enabled {
-		quantity = revision.Quantity + carry
 		// Manual grants remain intact. Reject overflow atomically, preserving due
 		// state for recovery rather than dropping an allowance or wrapping bigint.
 		available, summaryErr := q.ActiveEntitlementSummary(ctx, balanceID)
@@ -246,7 +320,7 @@ func reconcileAllowance(ctx context.Context, tx pgx.Tx, q *consumptiondb.Queries
 		}
 		grantID = pgtype.UUID{Bytes: id, Valid: true}
 	}
-	if err = q.InsertAllowancePeriod(ctx, consumptiondb.InsertAllowancePeriodParams{AllowanceID: p.ID, PeriodStart: timestamp(&start), PeriodEnd: timestamp(&end), Revision: revision.Version, Quantity: quantity, CarriedQuantity: carry, SkippedPeriods: skipped, GrantID: grantID}); err != nil {
+	if err = q.InsertAllowancePeriod(ctx, consumptiondb.InsertAllowancePeriodParams{AllowanceID: p.ID, PeriodStart: timestamp(&start), PeriodEnd: timestamp(&end), Revision: revision.Version, Quantity: quantity, CarriedQuantity: carry, SkippedPeriods: skipped, GrantID: grantID, PlanID: revision.PlanID, PlanVersion: issue.resolved.planVersion}); err != nil {
 		return err
 	}
 	if err = q.AdvanceAllowance(ctx, consumptiondb.AdvanceAllowanceParams{ID: p.ID, NextPeriodAt: timestamp(&end)}); err != nil {
@@ -343,7 +417,7 @@ func (r *AllowanceRepository) Periods(ctx context.Context, env uuid.UUID, custom
 			result.NextCursor = &encoded
 			break
 		}
-		result.Periods = append(result.Periods, consumptionmodels.AllowancePeriodRecord{PeriodStart: row.PeriodStart.Time, PeriodEnd: row.PeriodEnd.Time, Revision: row.Revision, Quantity: row.Quantity, CarriedQuantity: row.CarriedQuantity, SkippedPeriods: row.SkippedPeriods, SourceType: row.SourceType, SourceID: row.SourceID})
+		result.Periods = append(result.Periods, consumptionmodels.AllowancePeriodRecord{PeriodStart: row.PeriodStart.Time, PeriodEnd: row.PeriodEnd.Time, Revision: row.Revision, Quantity: row.Quantity, CarriedQuantity: row.CarriedQuantity, SkippedPeriods: row.SkippedPeriods, SourceType: row.SourceType, SourceID: row.SourceID, SourceKind: row.SourceKind, PlanKey: row.PlanKey, PlanName: row.PlanName, PlanVersion: row.PlanVersion})
 	}
 	return result, nil
 }
@@ -357,4 +431,17 @@ func (r *BalanceRepository) reconcileSubjectAllowance(ctx context.Context, env u
 		return err
 	}
 	return NewAllowanceRepository(r.pool).Renew(ctx, id)
+}
+
+func allowanceWriteSourceKind(assigned bool) string {
+	if assigned {
+		return "override"
+	}
+	return "direct"
+}
+func equalPlanVersions(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }

@@ -8,6 +8,7 @@ import (
 )
 
 type AllowanceRepository interface {
+	Assign(context.Context, uuid.UUID, string, string, consumptionmodels.BalanceMutationSource, consumptionmodels.AllowanceSourceRequest) (consumptionmodels.Allowance, error)
 	Periods(context.Context, uuid.UUID, string, string, *consumptionmodels.OperationListCursor, int) (consumptionmodels.AllowancePeriods, error)
 	Save(context.Context, uuid.UUID, string, string, consumptionmodels.BalanceMutationSource, consumptionmodels.AllowanceRequest) (consumptionmodels.Allowance, error)
 	Get(context.Context, uuid.UUID, string, string) (consumptionmodels.Allowance, error)
@@ -51,4 +52,18 @@ func (s *AllowanceService) Periods(ctx context.Context, env uuid.UUID, customer,
 		limit = MaximumBalanceDetailPageSize
 	}
 	return s.repository.Periods(ctx, env, customer, meter, cursor, limit)
+}
+
+func (s *AllowanceService) Assign(ctx context.Context, env uuid.UUID, customer, meter string, source consumptionmodels.BalanceMutationSource, input consumptionmodels.AllowanceSourceRequest) (consumptionmodels.Allowance, error) {
+	customer, meter, err := validateSubjectKeys(customer, meter)
+	if err != nil {
+		return consumptionmodels.Allowance{}, err
+	}
+	if err = input.Validate(); err != nil {
+		return consumptionmodels.Allowance{}, err
+	}
+	if !validAllowanceSource(source) {
+		return consumptionmodels.Allowance{}, consumptionmodels.ErrAllowanceInvalid
+	}
+	return s.repository.Assign(ctx, env, customer, meter, source, input)
 }

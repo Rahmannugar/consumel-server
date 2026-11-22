@@ -132,6 +132,7 @@ func run() (runError error) {
 		consumptionrepositories.NewBalanceRepository(databasePool),
 	)
 	allowanceService := consumptionservices.NewAllowanceService(consumptionrepositories.NewAllowanceRepository(databasePool))
+	allowancePlanService := consumptionservices.NewAllowancePlanService(consumptionrepositories.NewAllowancePlanRepository(databasePool))
 	consumeService := consumptionservices.NewConsumeService(
 		consumptionrepositories.NewConsumeRepository(databasePool),
 	)
@@ -154,6 +155,7 @@ func run() (runError error) {
 		meterService,
 		balanceService,
 		allowanceService,
+		allowancePlanService,
 		consumeService,
 		operationService,
 		analyticsService,

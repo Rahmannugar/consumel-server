@@ -1,0 +1,247 @@
+package openapi
+
+import "time"
+
+type AllowancePlan struct {
+	ID            string    `json:"id" validate:"required" format:"uuid" example:"019a5db9-3e67-7000-8000-000000000002"`
+	Key           string    `json:"key" validate:"required" example:"basic"`
+	Name          string    `json:"name" validate:"required" example:"Basic allowance"`
+	MeterKey      string    `json:"meterKey" validate:"required" example:"api_calls"`
+	IntervalUnit  string    `json:"intervalUnit" validate:"required" enums:"minute,hour,day,week,month,year" example:"month"`
+	IntervalCount int32     `json:"intervalCount" validate:"required" example:"1"`
+	Quantity      int64     `json:"quantity" validate:"required" example:"1000"`
+	RolloverCap   int64     `json:"rolloverCap" validate:"required" example:"2000"`
+	Enabled       bool      `json:"enabled" validate:"required" example:"true"`
+	Version       int64     `json:"version" validate:"required" example:"2"`
+	CreatedAt     time.Time `json:"createdAt" validate:"required" format:"date-time" example:"2026-12-01T09:00:00Z"`
+	UpdatedAt     time.Time `json:"updatedAt" validate:"required" format:"date-time" example:"2026-12-02T10:00:00Z"`
+}
+type AllowancePlans struct {
+	Plans      []AllowancePlan `json:"plans" validate:"required"`
+	NextCursor *string         `json:"nextCursor" validate:"required" example:"MTc5NjIwMjAwMDAwMDAwMDAwMC4wMTlhNWRiOS0zZTY3LTcwMDAtODAwMC0wMDAwMDAwMDAwMDI"`
+}
+
+// @description Possible codes: invalid_allowance_plan, invalid_request, invalid_cursor.
+type AllowancePlanInvalid struct {
+	Error AllowancePlanInvalidError `json:"error" validate:"required"`
+}
+type AllowancePlanInvalidError struct {
+	Code    string `json:"code" validate:"required" example:"invalid_allowance_plan"`
+	Message string `json:"message" validate:"required" example:"Use a unique lowercase key, a name, a supported interval, positive quantity, and nonnegative rollover cap."`
+}
+
+// @description Possible codes: allowance_plan_not_found, balance_subject_not_found, project_environment_not_found.
+type AllowancePlanMissing struct {
+	Error AllowancePlanMissingError `json:"error" validate:"required"`
+}
+type AllowancePlanMissingError struct {
+	Code    string `json:"code" validate:"required" example:"allowance_plan_not_found"`
+	Message string `json:"message" validate:"required" example:"Choose an active allowance plan in this environment."`
+}
+
+// @description Possible codes: allowance_plan_version_conflict, allowance_plan_in_use, environment_inactive.
+type AllowancePlanConflict struct {
+	Error AllowancePlanConflictError `json:"error" validate:"required"`
+}
+type AllowancePlanConflictError struct {
+	Code    string `json:"code" validate:"required" example:"allowance_plan_in_use"`
+	Message string `json:"message" validate:"required" example:"Detach or switch customers and wait for pending changes before archiving this plan."`
+}
+
+// @Summary List reusable allowance plans for an environment.
+// @Description Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.
+// @Tags Allowance plans
+// @Param meterKey query string false "Filter by an active meter key."
+// @Param cursor query string false "The cursor from the previous response."
+// @Param limit query int false "Page size." minimum(1) maximum(100) default(20)
+// @Success 200 {object} AllowancePlans "Allowance plan configuration."
+// @Failure 400 {object} AllowancePlanInvalid "Invalid plan, cursor, or limit."
+// @Failure 401 {object} InvalidAPIKey "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The active plan or accessible resource was not found."
+// @Failure 409 {object} AllowancePlanConflict "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+// @Failure 500 {object} BalanceFailed "The allowance plan operation failed."
+// @Security projectAPIKey
+// @Router /v1/allowance-plans [get]
+func ListPublicAllowancePlans() {}
+
+// @Summary Create a reusable allowance plan for one active meter.
+// @Description Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.
+// @Tags Allowance plans
+// @Param request body models.AllowancePlanCreateRequest true "Allowance plan configuration."
+// @Success 200 {object} AllowancePlan "Allowance plan configuration."
+// @Failure 400 {object} AllowancePlanInvalid "Invalid plan, cursor, or limit."
+// @Failure 401 {object} InvalidAPIKey "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The active plan or accessible resource was not found."
+// @Failure 409 {object} AllowancePlanConflict "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+// @Failure 500 {object} BalanceFailed "The allowance plan operation failed."
+// @Security projectAPIKey
+// @Router /v1/allowance-plans [post]
+func CreatePublicAllowancePlan() {}
+
+// @Summary Read one reusable allowance plan.
+// @Description Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.
+// @Tags Allowance plans
+// @Param planKey path string true "The durable lowercase allowance plan key."
+// @Success 200 {object} AllowancePlan "Allowance plan configuration."
+// @Failure 400 {object} AllowancePlanInvalid "Invalid plan, cursor, or limit."
+// @Failure 401 {object} InvalidAPIKey "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The active plan or accessible resource was not found."
+// @Failure 409 {object} AllowancePlanConflict "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+// @Failure 500 {object} BalanceFailed "The allowance plan operation failed."
+// @Security projectAPIKey
+// @Router /v1/allowance-plans/{planKey} [get]
+func GetPublicAllowancePlan() {}
+
+// @Summary Publish the next version of an allowance plan.
+// @Description Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.
+// @Tags Allowance plans
+// @Param planKey path string true "The durable lowercase allowance plan key."
+// @Param request body models.AllowancePlanUpdateRequest true "Allowance plan configuration."
+// @Success 200 {object} AllowancePlan "Allowance plan configuration."
+// @Failure 400 {object} AllowancePlanInvalid "Invalid plan, cursor, or limit."
+// @Failure 401 {object} InvalidAPIKey "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The active plan or accessible resource was not found."
+// @Failure 409 {object} AllowancePlanConflict "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+// @Failure 500 {object} BalanceFailed "The allowance plan operation failed."
+// @Security projectAPIKey
+// @Router /v1/allowance-plans/{planKey} [put]
+func UpdatePublicAllowancePlan() {}
+
+// @Summary Archive an unused allowance plan.
+// @Description Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.
+// @Tags Allowance plans
+// @Param planKey path string true "The durable lowercase allowance plan key."
+// @Param version query int true "The latest plan version." minimum(1)
+// @Success 204 "The unused plan was archived."
+// @Failure 400 {object} AllowancePlanInvalid "Invalid plan, cursor, or limit."
+// @Failure 401 {object} InvalidAPIKey "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The active plan or accessible resource was not found."
+// @Failure 409 {object} AllowancePlanConflict "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+// @Failure 500 {object} BalanceFailed "The allowance plan operation failed."
+// @Security projectAPIKey
+// @Router /v1/allowance-plans/{planKey} [delete]
+func ArchivePublicAllowancePlan() {}
+
+// @Summary Assign, restore, switch, or detach an inherited allowance plan.
+// @Description A planKey follows that plan; assigning the same plan restores inheritance after an explicit override. A null or omitted planKey detaches, copying the latest pending customer settings or effective inherited settings. StartsAt is immutable; version zero creates, later writes require the latest customer allowance version. Existing changes take effect next renewal. A new assignment receives the full current period using at least the selected plan version without retrospective issuance. Direct allowance writes retain the assigned plan as an override.
+// @Tags Allowances
+// @Param customerId path string true "The integrating application customer identifier."
+// @Param meterKey path string true "The active meter key."
+// @Param request body models.AllowanceSourceRequest true "The selected plan key, or null to detach."
+// @Success 200 {object} RecurringAllowance "Current and pending allowance sources."
+// @Failure 400 {object} AllowanceInvalid "Invalid allowance, plan key, or subject."
+// @Failure 401 {object} InvalidAPIKey "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The selected active plan or resource is unavailable."
+// @Failure 409 {object} AllowanceConflict "A stale customer version, immutable start change, inactive environment, or quantity overflow prevents assignment."
+// @Failure 500 {object} BalanceFailed "The allowance source could not be changed."
+// @Security projectAPIKey
+// @Router /v1/customers/{customerId}/balances/{meterKey}/allowance/source [put]
+func PutPublicAllowanceSource() {}
+
+// @Summary List reusable allowance plans for an environment.
+// @Description Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.
+// @Tags Allowance plans
+// @Param projectId path string true "The immutable project ID."
+// @Param environment path string true "Sandbox or Live." Enums(sandbox,live)
+// @Param meterKey query string false "Filter by an active meter key."
+// @Param cursor query string false "The cursor from the previous response."
+// @Param limit query int false "Page size." minimum(1) maximum(100) default(20)
+// @Success 200 {object} AllowancePlans "Allowance plan configuration."
+// @Failure 400 {object} AllowancePlanInvalid "Invalid plan, cursor, or limit."
+// @Failure 401 {object} NotAuthenticated "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The active plan or accessible resource was not found."
+// @Failure 409 {object} AllowancePlanConflict "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+// @Failure 500 {object} BalanceFailed "The allowance plan operation failed."
+// @Security localCookieSession
+// @Security productionCookieSession
+// @Router /v1/projects/{projectId}/environments/{environment}/allowance-plans [get]
+func ListDashboardAllowancePlans() {}
+
+// @Summary Create a reusable allowance plan for one active meter.
+// @Description Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.
+// @Tags Allowance plans
+// @Param projectId path string true "The immutable project ID."
+// @Param environment path string true "Sandbox or Live." Enums(sandbox,live)
+// @Param request body models.AllowancePlanCreateRequest true "Allowance plan configuration."
+// @Success 200 {object} AllowancePlan "Allowance plan configuration."
+// @Failure 400 {object} AllowancePlanInvalid "Invalid plan, cursor, or limit."
+// @Failure 401 {object} NotAuthenticated "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The active plan or accessible resource was not found."
+// @Failure 409 {object} AllowancePlanConflict "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+// @Failure 500 {object} BalanceFailed "The allowance plan operation failed."
+// @Security localCookieSession
+// @Security productionCookieSession
+// @Router /v1/projects/{projectId}/environments/{environment}/allowance-plans [post]
+func CreateDashboardAllowancePlan() {}
+
+// @Summary Read one reusable allowance plan.
+// @Description Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.
+// @Tags Allowance plans
+// @Param projectId path string true "The immutable project ID."
+// @Param environment path string true "Sandbox or Live." Enums(sandbox,live)
+// @Param planKey path string true "The durable lowercase allowance plan key."
+// @Success 200 {object} AllowancePlan "Allowance plan configuration."
+// @Failure 400 {object} AllowancePlanInvalid "Invalid plan, cursor, or limit."
+// @Failure 401 {object} NotAuthenticated "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The active plan or accessible resource was not found."
+// @Failure 409 {object} AllowancePlanConflict "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+// @Failure 500 {object} BalanceFailed "The allowance plan operation failed."
+// @Security localCookieSession
+// @Security productionCookieSession
+// @Router /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey} [get]
+func GetDashboardAllowancePlan() {}
+
+// @Summary Publish the next version of an allowance plan.
+// @Description Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.
+// @Tags Allowance plans
+// @Param projectId path string true "The immutable project ID."
+// @Param environment path string true "Sandbox or Live." Enums(sandbox,live)
+// @Param planKey path string true "The durable lowercase allowance plan key."
+// @Param request body models.AllowancePlanUpdateRequest true "Allowance plan configuration."
+// @Success 200 {object} AllowancePlan "Allowance plan configuration."
+// @Failure 400 {object} AllowancePlanInvalid "Invalid plan, cursor, or limit."
+// @Failure 401 {object} NotAuthenticated "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The active plan or accessible resource was not found."
+// @Failure 409 {object} AllowancePlanConflict "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+// @Failure 500 {object} BalanceFailed "The allowance plan operation failed."
+// @Security localCookieSession
+// @Security productionCookieSession
+// @Router /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey} [put]
+func UpdateDashboardAllowancePlan() {}
+
+// @Summary Archive an unused allowance plan.
+// @Description Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.
+// @Tags Allowance plans
+// @Param projectId path string true "The immutable project ID."
+// @Param environment path string true "Sandbox or Live." Enums(sandbox,live)
+// @Param planKey path string true "The durable lowercase allowance plan key."
+// @Param version query int true "The latest plan version." minimum(1)
+// @Success 204 "The unused plan was archived."
+// @Failure 400 {object} AllowancePlanInvalid "Invalid plan, cursor, or limit."
+// @Failure 401 {object} NotAuthenticated "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The active plan or accessible resource was not found."
+// @Failure 409 {object} AllowancePlanConflict "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+// @Failure 500 {object} BalanceFailed "The allowance plan operation failed."
+// @Security localCookieSession
+// @Security productionCookieSession
+// @Router /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey} [delete]
+func ArchiveDashboardAllowancePlan() {}
+
+// @Summary Assign, restore, switch, or detach an inherited allowance plan.
+// @Description A planKey follows that plan; assigning the same plan restores inheritance after an explicit override. A null or omitted planKey detaches, copying the latest pending customer settings or effective inherited settings. StartsAt is immutable; version zero creates, later writes require the latest customer allowance version. Existing changes take effect next renewal. A new assignment receives the full current period using at least the selected plan version without retrospective issuance. Direct allowance writes retain the assigned plan as an override.
+// @Tags Allowances
+// @Param projectId path string true "The immutable project ID."
+// @Param environment path string true "Sandbox or Live." Enums(sandbox,live)
+// @Param customerId path string true "The integrating application customer identifier."
+// @Param meterKey path string true "The active meter key."
+// @Param request body models.AllowanceSourceRequest true "The selected plan key, or null to detach."
+// @Success 200 {object} RecurringAllowance "Current and pending allowance sources."
+// @Failure 400 {object} AllowanceInvalid "Invalid allowance, plan key, or subject."
+// @Failure 401 {object} NotAuthenticated "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The selected active plan or resource is unavailable."
+// @Failure 409 {object} AllowanceConflict "A stale customer version, immutable start change, inactive environment, or quantity overflow prevents assignment."
+// @Failure 500 {object} BalanceFailed "The allowance source could not be changed."
+// @Security localCookieSession
+// @Security productionCookieSession
+// @Router /v1/projects/{projectId}/environments/{environment}/customers/{customerId}/balances/{meterKey}/allowance/source [put]
+func PutDashboardAllowanceSource() {}

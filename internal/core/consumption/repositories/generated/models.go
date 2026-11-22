@@ -9,6 +9,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AllowancePlan struct {
+	ID                   uuid.UUID
+	ProjectEnvironmentID uuid.UUID
+	MeterID              uuid.UUID
+	PlanKey              string
+	Name                 string
+	IntervalUnit         string
+	IntervalCount        int32
+	Version              int64
+	CreatedAt            pgtype.Timestamptz
+	UpdatedAt            pgtype.Timestamptz
+	ArchivedAt           pgtype.Timestamptz
+}
+
+type AllowancePlanRevision struct {
+	PlanID      uuid.UUID
+	Version     int64
+	Name        string
+	Quantity    int64
+	RolloverCap int64
+	Enabled     bool
+	SourceType  string
+	SourceID    uuid.UUID
+	CreatedAt   pgtype.Timestamptz
+}
+
 type AllowanceRevision struct {
 	AllowanceID      uuid.UUID
 	Version          int64
@@ -22,6 +48,9 @@ type AllowanceRevision struct {
 	IntervalUnit     string
 	IntervalCount    int32
 	ScheduleAnchorAt pgtype.Timestamptz
+	PlanID           pgtype.UUID
+	PlanVersion      *int64
+	SourceKind       string
 }
 
 type Balance struct {
@@ -91,11 +120,12 @@ type EntitlementGrant struct {
 }
 
 type RecurringAllowance struct {
-	ID            uuid.UUID
-	BalanceID     uuid.UUID
-	AnchorAt      pgtype.Timestamptz
-	NextPeriodAt  pgtype.Timestamptz
-	Version       int64
-	RetryAt       pgtype.Timestamptz
-	RetryAttempts int32
+	ID             uuid.UUID
+	BalanceID      uuid.UUID
+	AnchorAt       pgtype.Timestamptz
+	NextPeriodAt   pgtype.Timestamptz
+	Version        int64
+	RetryAt        pgtype.Timestamptz
+	RetryAttempts  int32
+	AssignedPlanID pgtype.UUID
 }

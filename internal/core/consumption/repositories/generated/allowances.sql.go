@@ -51,7 +51,7 @@ func (q *Queries) AdvanceAllowance(ctx context.Context, arg AdvanceAllowancePara
 }
 
 const allowanceByBalance = `-- name: AllowanceByBalance :one
-SELECT id, balance_id, anchor_at, next_period_at, version, retry_at, retry_attempts FROM recurring_allowances WHERE balance_id=$1
+SELECT id, balance_id, anchor_at, next_period_at, version, retry_at, retry_attempts, assigned_plan_id FROM recurring_allowances WHERE balance_id=$1
 `
 
 func (q *Queries) AllowanceByBalance(ctx context.Context, balanceID uuid.UUID) (RecurringAllowance, error) {
@@ -65,12 +65,13 @@ func (q *Queries) AllowanceByBalance(ctx context.Context, balanceID uuid.UUID) (
 		&i.Version,
 		&i.RetryAt,
 		&i.RetryAttempts,
+		&i.AssignedPlanID,
 	)
 	return i, err
 }
 
 const allowanceRevisionByVersion = `-- name: AllowanceRevisionByVersion :one
-SELECT allowance_id, version, effective_at, quantity, rollover_cap, enabled, source_type, source_id, created_at, interval_unit, interval_count, schedule_anchor_at FROM allowance_revisions WHERE allowance_id=$1 AND version=$2
+SELECT allowance_id, version, effective_at, quantity, rollover_cap, enabled, source_type, source_id, created_at, interval_unit, interval_count, schedule_anchor_at, plan_id, plan_version, source_kind FROM allowance_revisions WHERE allowance_id=$1 AND version=$2
 `
 
 type AllowanceRevisionByVersionParams struct {
@@ -94,6 +95,9 @@ func (q *Queries) AllowanceRevisionByVersion(ctx context.Context, arg AllowanceR
 		&i.IntervalUnit,
 		&i.IntervalCount,
 		&i.ScheduleAnchorAt,
+		&i.PlanID,
+		&i.PlanVersion,
+		&i.SourceKind,
 	)
 	return i, err
 }
@@ -111,7 +115,7 @@ func (q *Queries) CaptureEntitlementTime(ctx context.Context) (string, error) {
 
 const createAllowance = `-- name: CreateAllowance :one
 INSERT INTO recurring_allowances(id,balance_id,anchor_at,next_period_at,version)
-VALUES($1,$2,$3,$3,1) RETURNING id, balance_id, anchor_at, next_period_at, version, retry_at, retry_attempts
+VALUES($1,$2,$3,$3,1) RETURNING id, balance_id, anchor_at, next_period_at, version, retry_at, retry_attempts, assigned_plan_id
 `
 
 type CreateAllowanceParams struct {
@@ -131,6 +135,7 @@ func (q *Queries) CreateAllowance(ctx context.Context, arg CreateAllowanceParams
 		&i.Version,
 		&i.RetryAt,
 		&i.RetryAttempts,
+		&i.AssignedPlanID,
 	)
 	return i, err
 }
@@ -246,7 +251,7 @@ func (q *Queries) DueSubjectAllowanceBalance(ctx context.Context, arg DueSubject
 }
 
 const effectiveAllowanceRevision = `-- name: EffectiveAllowanceRevision :one
-SELECT allowance_id, version, effective_at, quantity, rollover_cap, enabled, source_type, source_id, created_at, interval_unit, interval_count, schedule_anchor_at FROM allowance_revisions WHERE allowance_id=$1 AND effective_at<=$2
+SELECT allowance_id, version, effective_at, quantity, rollover_cap, enabled, source_type, source_id, created_at, interval_unit, interval_count, schedule_anchor_at, plan_id, plan_version, source_kind FROM allowance_revisions WHERE allowance_id=$1 AND effective_at<=$2
 ORDER BY effective_at DESC,version DESC LIMIT 1
 `
 
@@ -271,12 +276,15 @@ func (q *Queries) EffectiveAllowanceRevision(ctx context.Context, arg EffectiveA
 		&i.IntervalUnit,
 		&i.IntervalCount,
 		&i.ScheduleAnchorAt,
+		&i.PlanID,
+		&i.PlanVersion,
+		&i.SourceKind,
 	)
 	return i, err
 }
 
 const incrementAllowanceVersion = `-- name: IncrementAllowanceVersion :one
-UPDATE recurring_allowances SET version=version+1 WHERE id=$1 AND version=$2 RETURNING id, balance_id, anchor_at, next_period_at, version, retry_at, retry_attempts
+UPDATE recurring_allowances SET version=version+1 WHERE id=$1 AND version=$2 RETURNING id, balance_id, anchor_at, next_period_at, version, retry_at, retry_attempts, assigned_plan_id
 `
 
 type IncrementAllowanceVersionParams struct {
@@ -295,6 +303,7 @@ func (q *Queries) IncrementAllowanceVersion(ctx context.Context, arg IncrementAl
 		&i.Version,
 		&i.RetryAt,
 		&i.RetryAttempts,
+		&i.AssignedPlanID,
 	)
 	return i, err
 }
@@ -334,8 +343,8 @@ func (q *Queries) InsertAllowanceGrant(ctx context.Context, arg InsertAllowanceG
 }
 
 const insertAllowancePeriod = `-- name: InsertAllowancePeriod :exec
-INSERT INTO allowance_periods(allowance_id,period_start,period_end,revision,quantity,carried_quantity,skipped_periods,grant_id)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+INSERT INTO allowance_periods(allowance_id,period_start,period_end,revision,quantity,carried_quantity,skipped_periods,grant_id,plan_id,plan_version)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 `
 
 type InsertAllowancePeriodParams struct {
@@ -347,6 +356,8 @@ type InsertAllowancePeriodParams struct {
 	CarriedQuantity int64
 	SkippedPeriods  int64
 	GrantID         pgtype.UUID
+	PlanID          pgtype.UUID
+	PlanVersion     *int64
 }
 
 func (q *Queries) InsertAllowancePeriod(ctx context.Context, arg InsertAllowancePeriodParams) error {
@@ -359,13 +370,15 @@ func (q *Queries) InsertAllowancePeriod(ctx context.Context, arg InsertAllowance
 		arg.CarriedQuantity,
 		arg.SkippedPeriods,
 		arg.GrantID,
+		arg.PlanID,
+		arg.PlanVersion,
 	)
 	return err
 }
 
 const insertAllowanceRevision = `-- name: InsertAllowanceRevision :exec
-INSERT INTO allowance_revisions(allowance_id,version,effective_at,quantity,rollover_cap,enabled,source_type,source_id,interval_unit,interval_count,schedule_anchor_at)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+INSERT INTO allowance_revisions(allowance_id,version,effective_at,quantity,rollover_cap,enabled,source_type,source_id,interval_unit,interval_count,schedule_anchor_at,plan_id,source_kind,plan_version)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
 `
 
 type InsertAllowanceRevisionParams struct {
@@ -380,6 +393,9 @@ type InsertAllowanceRevisionParams struct {
 	IntervalUnit     string
 	IntervalCount    int32
 	ScheduleAnchorAt pgtype.Timestamptz
+	PlanID           pgtype.UUID
+	SourceKind       string
+	PlanVersion      *int64
 }
 
 func (q *Queries) InsertAllowanceRevision(ctx context.Context, arg InsertAllowanceRevisionParams) error {
@@ -395,12 +411,15 @@ func (q *Queries) InsertAllowanceRevision(ctx context.Context, arg InsertAllowan
 		arg.IntervalUnit,
 		arg.IntervalCount,
 		arg.ScheduleAnchorAt,
+		arg.PlanID,
+		arg.SourceKind,
+		arg.PlanVersion,
 	)
 	return err
 }
 
 const lastAllowancePeriod = `-- name: LastAllowancePeriod :one
-SELECT p.allowance_id, p.period_start, p.period_end, p.revision, p.quantity, p.carried_quantity, p.skipped_periods, p.grant_id, p.created_at, COALESCE(g.remaining_quantity,0)::bigint AS remaining_quantity
+SELECT p.allowance_id, p.period_start, p.period_end, p.revision, p.quantity, p.carried_quantity, p.skipped_periods, p.grant_id, p.created_at, p.plan_id, p.plan_version, COALESCE(g.remaining_quantity,0)::bigint AS remaining_quantity
 FROM allowance_periods p LEFT JOIN entitlement_grants g ON g.id=p.grant_id
 WHERE p.allowance_id=$1 ORDER BY p.period_start DESC LIMIT 1
 `
@@ -415,6 +434,8 @@ type LastAllowancePeriodRow struct {
 	SkippedPeriods    int64
 	GrantID           pgtype.UUID
 	CreatedAt         pgtype.Timestamptz
+	PlanID            pgtype.UUID
+	PlanVersion       *int64
 	RemainingQuantity int64
 }
 
@@ -431,15 +452,19 @@ func (q *Queries) LastAllowancePeriod(ctx context.Context, allowanceID uuid.UUID
 		&i.SkippedPeriods,
 		&i.GrantID,
 		&i.CreatedAt,
+		&i.PlanID,
+		&i.PlanVersion,
 		&i.RemainingQuantity,
 	)
 	return i, err
 }
 
 const listAllowancePeriods = `-- name: ListAllowancePeriods :many
-SELECT p.allowance_id, p.period_start, p.period_end, p.revision, p.quantity, p.carried_quantity, p.skipped_periods, p.grant_id, p.created_at,r.source_type,r.source_id
+SELECT p.allowance_id, p.period_start, p.period_end, p.revision, p.quantity, p.carried_quantity, p.skipped_periods, p.grant_id, p.created_at, p.plan_id, p.plan_version,r.source_type,r.source_id,r.source_kind,pl.plan_key,pr.name AS plan_name
 FROM allowance_periods p
 JOIN allowance_revisions r ON r.allowance_id=p.allowance_id AND r.version=p.revision
+LEFT JOIN allowance_plans pl ON pl.id=p.plan_id
+LEFT JOIN allowance_plan_revisions pr ON pr.plan_id=p.plan_id AND pr.version=p.plan_version
 WHERE p.allowance_id=$1
  AND ($2::timestamptz IS NULL OR p.period_start<$2::timestamptz)
 ORDER BY p.period_start DESC LIMIT $3
@@ -461,8 +486,13 @@ type ListAllowancePeriodsRow struct {
 	SkippedPeriods  int64
 	GrantID         pgtype.UUID
 	CreatedAt       pgtype.Timestamptz
+	PlanID          pgtype.UUID
+	PlanVersion     *int64
 	SourceType      string
 	SourceID        uuid.UUID
+	SourceKind      string
+	PlanKey         *string
+	PlanName        *string
 }
 
 func (q *Queries) ListAllowancePeriods(ctx context.Context, arg ListAllowancePeriodsParams) ([]ListAllowancePeriodsRow, error) {
@@ -484,8 +514,13 @@ func (q *Queries) ListAllowancePeriods(ctx context.Context, arg ListAllowancePer
 			&i.SkippedPeriods,
 			&i.GrantID,
 			&i.CreatedAt,
+			&i.PlanID,
+			&i.PlanVersion,
 			&i.SourceType,
 			&i.SourceID,
+			&i.SourceKind,
+			&i.PlanKey,
+			&i.PlanName,
 		); err != nil {
 			return nil, err
 		}
@@ -498,7 +533,7 @@ func (q *Queries) ListAllowancePeriods(ctx context.Context, arg ListAllowancePer
 }
 
 const pendingAllowanceRevision = `-- name: PendingAllowanceRevision :one
-SELECT allowance_id, version, effective_at, quantity, rollover_cap, enabled, source_type, source_id, created_at, interval_unit, interval_count, schedule_anchor_at FROM allowance_revisions WHERE allowance_id=$1 AND effective_at>$2
+SELECT allowance_id, version, effective_at, quantity, rollover_cap, enabled, source_type, source_id, created_at, interval_unit, interval_count, schedule_anchor_at, plan_id, plan_version, source_kind FROM allowance_revisions WHERE allowance_id=$1 AND effective_at>$2
 ORDER BY effective_at,version DESC LIMIT 1
 `
 
@@ -523,6 +558,9 @@ func (q *Queries) PendingAllowanceRevision(ctx context.Context, arg PendingAllow
 		&i.IntervalUnit,
 		&i.IntervalCount,
 		&i.ScheduleAnchorAt,
+		&i.PlanID,
+		&i.PlanVersion,
+		&i.SourceKind,
 	)
 	return i, err
 }

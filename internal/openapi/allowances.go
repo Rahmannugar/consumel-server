@@ -7,6 +7,11 @@ import (
 )
 
 type RecurringAllowanceRevision struct {
+	SourceKind  string  `json:"sourceKind" validate:"required" enums:"direct,plan,override" example:"plan"`
+	PlanKey     *string `json:"planKey" validate:"required" example:"basic"`
+	PlanName    *string `json:"planName" validate:"required" example:"Basic allowance"`
+	PlanVersion *int64  `json:"planVersion" validate:"required" example:"2"`
+
 	IntervalUnit     string    `json:"intervalUnit" validate:"required" enums:"minute,hour,day,week,month,year" example:"hour"`
 	IntervalCount    int32     `json:"intervalCount" validate:"required,min=1,max=1000000" example:"6"`
 	ScheduleAnchorAt time.Time `json:"scheduleAnchorAt" validate:"required" format:"date-time" example:"2026-12-01T09:00:00Z"`
@@ -16,7 +21,13 @@ type RecurringAllowanceRevision struct {
 	RolloverCap      int64     `json:"rolloverCap" validate:"required" example:"2000" format:"int64"`
 	Enabled          bool      `json:"enabled" validate:"required" example:"true"`
 }
+type AssignedAllowancePlan struct {
+	Key  string `json:"key" validate:"required" example:"basic"`
+	Name string `json:"name" validate:"required" example:"Basic allowance"`
+}
 type RecurringAllowance struct {
+	AssignedPlan *AssignedAllowancePlan `json:"assignedPlan" validate:"required"`
+
 	ID           uuid.UUID                   `json:"id" validate:"required" example:"019a5db9-3e67-7000-8000-000000000001" format:"uuid"`
 	StartsAt     time.Time                   `json:"startsAt" validate:"required" example:"2026-12-01T09:00:00Z" format:"date-time"`
 	NextPeriodAt time.Time                   `json:"nextPeriodAt" validate:"required" example:"2026-12-01T15:00:00Z" format:"date-time"`
@@ -121,6 +132,11 @@ func GetDashboardRecurringAllowance() {}
 func PutDashboardRecurringAllowance() {}
 
 type AllowancePeriod struct {
+	SourceKind  string  `json:"sourceKind" validate:"required" enums:"direct,plan,override" example:"plan"`
+	PlanKey     *string `json:"planKey" validate:"required" example:"basic"`
+	PlanName    *string `json:"planName" validate:"required" example:"Basic allowance"`
+	PlanVersion *int64  `json:"planVersion" validate:"required" example:"2"`
+
 	PeriodStart     time.Time `json:"periodStart" validate:"required" example:"2026-12-01T09:00:00Z"`
 	PeriodEnd       time.Time `json:"periodEnd" validate:"required" example:"2026-12-01T15:00:00Z"`
 	Revision        int64     `json:"revision" validate:"required" example:"1"`
@@ -140,7 +156,7 @@ type AllowancePeriods struct {
 // @Param customerId path string true "The integrating application customer identifier."
 // @Param meterKey path string true "The active meter key."
 // @Param cursor query string false "The next cursor from the previous response."
-// @Param limit query int false "Number of periods to return." minimum(1) maximum(100) default(25)
+// @Param limit query int false "Number of periods to return." minimum(1) maximum(100) default(20)
 // @Success 200 {object} AllowancePeriods "Issued periods in newest-first order."
 // @Failure 400 {object} AllowanceInvalid "Invalid subject, cursor, or limit."
 // @Failure 401 {object} InvalidAPIKey "Authentication is required."
@@ -158,7 +174,7 @@ func GetPublicAllowancePeriods() {}
 // @Param customerId path string true "The integrating application customer identifier."
 // @Param meterKey path string true "The active meter key."
 // @Param cursor query string false "The next cursor from the previous response."
-// @Param limit query int false "Number of periods to return." minimum(1) maximum(100) default(25)
+// @Param limit query int false "Number of periods to return." minimum(1) maximum(100) default(20)
 // @Success 200 {object} AllowancePeriods "Issued periods in newest-first order."
 // @Failure 400 {object} AllowanceInvalid "Invalid subject, cursor, or limit."
 // @Failure 401 {object} NotAuthenticated "Authentication is required."

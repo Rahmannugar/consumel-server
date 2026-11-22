@@ -45,6 +45,10 @@ func (r AllowanceRequest) Validate() (AllowanceRequest, error) {
 }
 
 type AllowanceRevision struct {
+	SourceKind       string    `json:"sourceKind" example:"plan"`
+	PlanKey          *string   `json:"planKey"`
+	PlanName         *string   `json:"planName"`
+	PlanVersion      *int64    `json:"planVersion"`
 	IntervalUnit     string    `json:"intervalUnit" example:"hour"`
 	IntervalCount    int32     `json:"intervalCount" example:"6"`
 	ScheduleAnchorAt time.Time `json:"scheduleAnchorAt" format:"date-time" example:"2026-12-01T09:00:00Z"`
@@ -55,12 +59,13 @@ type AllowanceRevision struct {
 	Enabled          bool      `json:"enabled" example:"true"`
 }
 type Allowance struct {
-	ID           uuid.UUID          `json:"id" format:"uuid" example:"019a5db9-3e67-7000-8000-000000000001"`
-	StartsAt     time.Time          `json:"startsAt" format:"date-time" example:"2026-12-01T09:00:00Z"`
-	NextPeriodAt time.Time          `json:"nextPeriodAt" format:"date-time" example:"2026-12-01T15:00:00Z"`
-	Version      int64              `json:"version" format:"int64" example:"1"`
-	Current      *AllowanceRevision `json:"current"`
-	Pending      *AllowanceRevision `json:"pending"`
+	AssignedPlan *AllowanceAssignedPlan `json:"assignedPlan"`
+	ID           uuid.UUID              `json:"id" format:"uuid" example:"019a5db9-3e67-7000-8000-000000000001"`
+	StartsAt     time.Time              `json:"startsAt" format:"date-time" example:"2026-12-01T09:00:00Z"`
+	NextPeriodAt time.Time              `json:"nextPeriodAt" format:"date-time" example:"2026-12-01T15:00:00Z"`
+	Version      int64                  `json:"version" format:"int64" example:"1"`
+	Current      *AllowanceRevision     `json:"current"`
+	Pending      *AllowanceRevision     `json:"pending"`
 }
 
 // MonthBoundary preserves the legacy monthly calendar helper.
@@ -93,6 +98,10 @@ type AllowanceWork struct {
 
 // Period history describes actual issuance, including bounded outage recovery.
 type AllowancePeriodRecord struct {
+	SourceKind      string    `json:"sourceKind"`
+	PlanKey         *string   `json:"planKey"`
+	PlanName        *string   `json:"planName"`
+	PlanVersion     *int64    `json:"planVersion"`
 	PeriodStart     time.Time `json:"periodStart"`
 	PeriodEnd       time.Time `json:"periodEnd"`
 	Revision        int64     `json:"revision"`

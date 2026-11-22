@@ -1,5 +1,23 @@
 ## Public integration API
 
+### GET /v1/allowance-plans
+Returns cursor-paginated active allowance plans, optionally filtered by meter.
+
+### POST /v1/allowance-plans
+Creates a reusable allowance plan for one active meter in the authenticated environment.
+
+### GET /v1/allowance-plans/{planKey}
+Returns one active reusable allowance plan and its latest version.
+
+### PUT /v1/allowance-plans/{planKey}
+Publishes version-checked allowance quantities, rollover, enabled state, or name changes for following customer renewals.
+
+### DELETE /v1/allowance-plans/{planKey}
+Archives a version-checked plan only when no retained association or current or pending inherited source uses it.
+
+### PUT /v1/customers/{customerId}/balances/{meterKey}/allowance/source
+Assigns or restores an inherited plan, switches plans, or detaches into copied direct settings at the next renewal.
+
 ### `GET /v1/customers/{customerId}/balances`
 Returns the active meter balances for one customer in the project environment authenticated by the API key.
 
@@ -16,7 +34,7 @@ Returns cursor-paginated adjustments, allowance issuance, usage debits, and expi
 Returns the current recurring allowance and its pending revision for the API key's environment.
 
 ### `PUT /v1/customers/{customerId}/balances/{meterKey}/allowance`
-Creates a recurring allowance with a custom UTC interval or schedules a version-checked change for its next renewal.
+Creates a direct recurring allowance with a custom UTC interval or schedules a version-checked customer override for its next renewal.
 
 ### `GET /v1/customers/{customerId}/balances/{meterKey}/allowance/periods`
 Returns cursor-paginated issuance periods with carry, recovery, and revision-source information.
@@ -35,6 +53,24 @@ Returns bounded hourly or daily usage analytics for the project environment auth
 
 ## Dashboard application API
 
+### GET /v1/projects/{projectId}/environments/{environment}/allowance-plans
+Returns cursor-paginated active allowance plans, optionally filtered by meter.
+
+### POST /v1/projects/{projectId}/environments/{environment}/allowance-plans
+Creates a reusable allowance plan for one active meter in the authenticated environment.
+
+### GET /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}
+Returns one active reusable allowance plan and its latest version.
+
+### PUT /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}
+Publishes version-checked allowance quantities, rollover, enabled state, or name changes for following customer renewals.
+
+### DELETE /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}
+Archives a version-checked plan only when no retained association or current or pending inherited source uses it.
+
+### PUT /v1/projects/{projectId}/environments/{environment}/customers/{customerId}/balances/{meterKey}/allowance/source
+Assigns or restores an inherited plan, switches plans, or detaches into copied direct settings at the next renewal.
+
 ### `GET /v1/projects/{projectId}/environments/{environment}/customers/{customerId}/balances`
 Returns the active meter balances for one customer from the signed-in project workspace.
 
@@ -51,7 +87,7 @@ Returns cursor-paginated adjustments, allowance issuance, usage debits, and expi
 Returns the current recurring allowance and its pending revision from the signed-in project workspace.
 
 ### `PUT /v1/projects/{projectId}/environments/{environment}/customers/{customerId}/balances/{meterKey}/allowance`
-Creates a recurring allowance with a custom UTC interval or schedules a version-checked change for its next renewal.
+Creates a direct recurring allowance with a custom UTC interval or schedules a version-checked customer override for its next renewal.
 
 ### `GET /v1/projects/{projectId}/environments/{environment}/customers/{customerId}/balances/{meterKey}/allowance/periods`
 Returns cursor-paginated issuance periods with carry, recovery, and revision-source information.

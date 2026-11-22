@@ -30,6 +30,7 @@ func newRouter(
 	meterService meterhandlers.MeterService,
 	balanceService consumptionhandlers.BalanceService,
 	allowanceService consumptionhandlers.AllowanceService,
+	allowancePlanService consumptionhandlers.AllowancePlanService,
 	consumeService consumptionhandlers.ConsumeService,
 	operationService consumptionhandlers.OperationService,
 	analyticsService consumptionhandlers.AnalyticsService,
@@ -88,6 +89,7 @@ func newRouter(
 		logger,
 	)
 	consumptionhandlers.RegisterAllowanceRoutes(router, authentication.apiKeyAuthenticator, authentication.tenantResolver, projectService, allowanceService, logger)
+	consumptionhandlers.RegisterAllowancePlanRoutes(router, authentication.apiKeyAuthenticator, authentication.tenantResolver, projectService, allowancePlanService, logger)
 	consumptionhandlers.RegisterConsumeRoutes(
 		router,
 		authentication.apiKeyAuthenticator,

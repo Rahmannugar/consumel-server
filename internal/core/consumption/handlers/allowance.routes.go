@@ -14,6 +14,7 @@ import (
 )
 
 type AllowanceService interface {
+	Assign(context.Context, uuid.UUID, string, string, consumptionmodels.BalanceMutationSource, consumptionmodels.AllowanceSourceRequest) (consumptionmodels.Allowance, error)
 	Periods(context.Context, uuid.UUID, string, string, *consumptionmodels.OperationListCursor, int) (consumptionmodels.AllowancePeriods, error)
 	Save(context.Context, uuid.UUID, string, string, consumptionmodels.BalanceMutationSource, consumptionmodels.AllowanceRequest) (consumptionmodels.Allowance, error)
 	Get(context.Context, uuid.UUID, string, string) (consumptionmodels.Allowance, error)
@@ -29,10 +30,12 @@ func RegisterAllowanceRoutes(router gin.IRouter, keys authenticationhandlers.API
 	public := router.Group("/v1/customers", authenticationhandlers.RequireProjectAPIKey(keys, logger), balancePathParameters())
 	public.GET("/:customerID/balances/:meterKey/allowance", balanceTelemetry("allowances.get", "allowances.loaded", "Recurring allowance loaded"), gin.WrapF(handler.Get))
 	public.GET("/:customerID/balances/:meterKey/allowance/periods", balanceTelemetry("allowances.periods.list", "allowances.periods.listed", "Allowance periods loaded"), gin.WrapF(handler.Periods))
+	public.PUT("/:customerID/balances/:meterKey/allowance/source", balanceTelemetry("allowances.source.save", "allowances.source.saved", "Allowance source saved"), gin.WrapF(handler.Assign))
 	public.PUT("/:customerID/balances/:meterKey/allowance", balanceTelemetry("allowances.save", "allowances.saved", "Recurring allowance saved"), gin.WrapF(handler.Save))
 	dashboard := router.Group("/v1/projects/:projectID/environments/:environment/customers", balanceDashboardPathParameters())
 	dashboard.GET("/:customerID/balances/:meterKey/allowance", balanceTelemetry("allowances.dashboard.get", "allowances.dashboard.loaded", "Recurring allowance loaded"), gin.WrapF(handler.Get))
 	dashboard.GET("/:customerID/balances/:meterKey/allowance/periods", balanceTelemetry("allowances.dashboard.periods.list", "allowances.dashboard.periods.listed", "Allowance periods loaded"), gin.WrapF(handler.Periods))
+	dashboard.PUT("/:customerID/balances/:meterKey/allowance/source", balanceTelemetry("allowances.dashboard.source.save", "allowances.dashboard.source.saved", "Allowance source saved"), gin.WrapF(handler.Assign))
 	dashboard.PUT("/:customerID/balances/:meterKey/allowance", balanceTelemetry("allowances.dashboard.save", "allowances.dashboard.saved", "Recurring allowance saved"), gin.WrapF(handler.Save))
 }
 func (h *AllowanceHandler) Get(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +60,10 @@ func (h *AllowanceHandler) Save(w http.ResponseWriter, r *http.Request) {
 }
 func (h *AllowanceHandler) respond(w http.ResponseWriter, r *http.Request, result consumptionmodels.Allowance, err error) {
 	switch {
+	case errors.Is(err, consumptionmodels.ErrAllowancePlanNotFound):
+		_ = httpresponse.WriteError(w, 404, "allowance_plan_not_found", "Choose an active allowance plan for this meter and environment.")
+	case errors.Is(err, consumptionmodels.ErrAllowancePlanInvalid):
+		_ = httpresponse.WriteError(w, 400, "invalid_allowance_plan", "Choose a valid allowance plan key.")
 	case errors.Is(err, consumptionmodels.ErrAllowanceCursorInvalid):
 		_ = httpresponse.WriteError(w, 400, "invalid_cursor", "Use the next cursor returned for this allowance.")
 	case errors.Is(err, consumptionmodels.ErrAllowanceNotFound):
@@ -97,4 +104,17 @@ func (h *AllowanceHandler) Periods(w http.ResponseWriter, r *http.Request) {
 	if err = httpresponse.WriteJSON(w, 200, result); err != nil {
 		h.boundary.logResponseFailure(r, err)
 	}
+}
+
+func (h *AllowanceHandler) Assign(w http.ResponseWriter, r *http.Request) {
+	env, source, ok := h.boundary.mutationContext(w, r)
+	if !ok {
+		return
+	}
+	var input consumptionmodels.AllowanceSourceRequest
+	if !decodeBalanceRequest(w, r, &input) {
+		return
+	}
+	result, err := h.service.Assign(r.Context(), env, r.PathValue("customerID"), r.PathValue("meterKey"), source, input)
+	h.respond(w, r, result, err)
 }

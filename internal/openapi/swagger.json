@@ -35,6 +35,101 @@
                 ],
                 "type": "object"
             },
+            "models.AllowancePlanCreateRequest": {
+                "properties": {
+                    "enabled": {
+                        "example": true,
+                        "type": "boolean"
+                    },
+                    "intervalCount": {
+                        "example": 1,
+                        "maximum": 1000000,
+                        "minimum": 1,
+                        "type": "integer"
+                    },
+                    "intervalUnit": {
+                        "enum": [
+                            "minute",
+                            "hour",
+                            "day",
+                            "week",
+                            "month",
+                            "year"
+                        ],
+                        "example": "month",
+                        "type": "string"
+                    },
+                    "key": {
+                        "example": "basic",
+                        "maxLength": 64,
+                        "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+                        "type": "string"
+                    },
+                    "meterKey": {
+                        "example": "api_calls",
+                        "maxLength": 120,
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "Basic allowance",
+                        "maxLength": 100,
+                        "type": "string"
+                    },
+                    "quantity": {
+                        "example": 1000,
+                        "minimum": 1,
+                        "type": "integer"
+                    },
+                    "rolloverCap": {
+                        "example": 2000,
+                        "minimum": 0,
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "intervalCount",
+                    "intervalUnit",
+                    "key",
+                    "meterKey",
+                    "name",
+                    "quantity"
+                ],
+                "type": "object"
+            },
+            "models.AllowancePlanUpdateRequest": {
+                "properties": {
+                    "enabled": {
+                        "example": true,
+                        "type": "boolean"
+                    },
+                    "name": {
+                        "example": "Basic allowance",
+                        "maxLength": 100,
+                        "type": "string"
+                    },
+                    "quantity": {
+                        "example": 1500,
+                        "minimum": 1,
+                        "type": "integer"
+                    },
+                    "rolloverCap": {
+                        "example": 2000,
+                        "minimum": 0,
+                        "type": "integer"
+                    },
+                    "version": {
+                        "example": 1,
+                        "minimum": 1,
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "name",
+                    "quantity",
+                    "version"
+                ],
+                "type": "object"
+            },
             "models.AllowanceRequest": {
                 "properties": {
                     "enabled": {
@@ -85,6 +180,28 @@
                 },
                 "required": [
                     "quantity",
+                    "startsAt"
+                ],
+                "type": "object"
+            },
+            "models.AllowanceSourceRequest": {
+                "properties": {
+                    "planKey": {
+                        "example": "basic",
+                        "type": "string"
+                    },
+                    "startsAt": {
+                        "example": "2026-12-01T09:00:00Z",
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 0,
+                        "minimum": 0,
+                        "type": "integer"
+                    }
+                },
+                "required": [
                     "startsAt"
                 ],
                 "type": "object"
@@ -471,6 +588,18 @@
                         "example": "2026-12-01T09:00:00Z",
                         "type": "string"
                     },
+                    "planKey": {
+                        "example": "basic",
+                        "type": "string"
+                    },
+                    "planName": {
+                        "example": "Basic allowance",
+                        "type": "string"
+                    },
+                    "planVersion": {
+                        "example": 2,
+                        "type": "integer"
+                    },
                     "quantity": {
                         "example": 1250,
                         "type": "integer"
@@ -487,6 +616,15 @@
                         "example": "019a5db9-3e67-7000-8000-000000000002",
                         "type": "string"
                     },
+                    "sourceKind": {
+                        "enum": [
+                            "direct",
+                            "plan",
+                            "override"
+                        ],
+                        "example": "plan",
+                        "type": "string"
+                    },
                     "sourceType": {
                         "enum": [
                             "dashboard_user",
@@ -500,10 +638,14 @@
                     "carriedQuantity",
                     "periodEnd",
                     "periodStart",
+                    "planKey",
+                    "planName",
+                    "planVersion",
                     "quantity",
                     "revision",
                     "skippedPeriods",
                     "sourceId",
+                    "sourceKind",
                     "sourceType"
                 ],
                 "type": "object"
@@ -524,6 +666,191 @@
                 "required": [
                     "nextCursor",
                     "periods"
+                ],
+                "type": "object"
+            },
+            "openapi.AllowancePlan": {
+                "properties": {
+                    "createdAt": {
+                        "example": "2026-12-01T09:00:00Z",
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "enabled": {
+                        "example": true,
+                        "type": "boolean"
+                    },
+                    "id": {
+                        "example": "019a5db9-3e67-7000-8000-000000000002",
+                        "format": "uuid",
+                        "type": "string"
+                    },
+                    "intervalCount": {
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "intervalUnit": {
+                        "enum": [
+                            "minute",
+                            "hour",
+                            "day",
+                            "week",
+                            "month",
+                            "year"
+                        ],
+                        "example": "month",
+                        "type": "string"
+                    },
+                    "key": {
+                        "example": "basic",
+                        "type": "string"
+                    },
+                    "meterKey": {
+                        "example": "api_calls",
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "Basic allowance",
+                        "type": "string"
+                    },
+                    "quantity": {
+                        "example": 1000,
+                        "type": "integer"
+                    },
+                    "rolloverCap": {
+                        "example": 2000,
+                        "type": "integer"
+                    },
+                    "updatedAt": {
+                        "example": "2026-12-02T10:00:00Z",
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 2,
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "createdAt",
+                    "enabled",
+                    "id",
+                    "intervalCount",
+                    "intervalUnit",
+                    "key",
+                    "meterKey",
+                    "name",
+                    "quantity",
+                    "rolloverCap",
+                    "updatedAt",
+                    "version"
+                ],
+                "type": "object"
+            },
+            "openapi.AllowancePlanConflict": {
+                "description": "Possible codes: allowance_plan_version_conflict, allowance_plan_in_use, environment_inactive.",
+                "properties": {
+                    "error": {
+                        "$ref": "#/components/schemas/openapi.AllowancePlanConflictError"
+                    }
+                },
+                "required": [
+                    "error"
+                ],
+                "type": "object"
+            },
+            "openapi.AllowancePlanConflictError": {
+                "properties": {
+                    "code": {
+                        "example": "allowance_plan_in_use",
+                        "type": "string"
+                    },
+                    "message": {
+                        "example": "Detach or switch customers and wait for pending changes before archiving this plan.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "message"
+                ],
+                "type": "object"
+            },
+            "openapi.AllowancePlanInvalid": {
+                "description": "Possible codes: invalid_allowance_plan, invalid_request, invalid_cursor.",
+                "properties": {
+                    "error": {
+                        "$ref": "#/components/schemas/openapi.AllowancePlanInvalidError"
+                    }
+                },
+                "required": [
+                    "error"
+                ],
+                "type": "object"
+            },
+            "openapi.AllowancePlanInvalidError": {
+                "properties": {
+                    "code": {
+                        "example": "invalid_allowance_plan",
+                        "type": "string"
+                    },
+                    "message": {
+                        "example": "Use a unique lowercase key, a name, a supported interval, positive quantity, and nonnegative rollover cap.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "message"
+                ],
+                "type": "object"
+            },
+            "openapi.AllowancePlanMissing": {
+                "description": "Possible codes: allowance_plan_not_found, balance_subject_not_found, project_environment_not_found.",
+                "properties": {
+                    "error": {
+                        "$ref": "#/components/schemas/openapi.AllowancePlanMissingError"
+                    }
+                },
+                "required": [
+                    "error"
+                ],
+                "type": "object"
+            },
+            "openapi.AllowancePlanMissingError": {
+                "properties": {
+                    "code": {
+                        "example": "allowance_plan_not_found",
+                        "type": "string"
+                    },
+                    "message": {
+                        "example": "Choose an active allowance plan in this environment.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "message"
+                ],
+                "type": "object"
+            },
+            "openapi.AllowancePlans": {
+                "properties": {
+                    "nextCursor": {
+                        "example": "MTc5NjIwMjAwMDAwMDAwMDAwMC4wMTlhNWRiOS0zZTY3LTcwMDAtODAwMC0wMDAwMDAwMDAwMDI",
+                        "type": "string"
+                    },
+                    "plans": {
+                        "items": {
+                            "$ref": "#/components/schemas/openapi.AllowancePlan"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "nextCursor",
+                    "plans"
                 ],
                 "type": "object"
             },
@@ -578,6 +905,23 @@
                 },
                 "required": [
                     "code"
+                ],
+                "type": "object"
+            },
+            "openapi.AssignedAllowancePlan": {
+                "properties": {
+                    "key": {
+                        "example": "basic",
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "Basic allowance",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "key",
+                    "name"
                 ],
                 "type": "object"
             },
@@ -2993,6 +3337,9 @@
             },
             "openapi.RecurringAllowance": {
                 "properties": {
+                    "assignedPlan": {
+                        "$ref": "#/components/schemas/openapi.AssignedAllowancePlan"
+                    },
                     "current": {
                         "$ref": "#/components/schemas/openapi.RecurringAllowanceRevision"
                     },
@@ -3021,6 +3368,7 @@
                     }
                 },
                 "required": [
+                    "assignedPlan",
                     "current",
                     "id",
                     "nextPeriodAt",
@@ -3059,6 +3407,18 @@
                         "example": "hour",
                         "type": "string"
                     },
+                    "planKey": {
+                        "example": "basic",
+                        "type": "string"
+                    },
+                    "planName": {
+                        "example": "Basic allowance",
+                        "type": "string"
+                    },
+                    "planVersion": {
+                        "example": 2,
+                        "type": "integer"
+                    },
                     "quantity": {
                         "example": 1000,
                         "format": "int64",
@@ -3074,6 +3434,15 @@
                         "format": "date-time",
                         "type": "string"
                     },
+                    "sourceKind": {
+                        "enum": [
+                            "direct",
+                            "plan",
+                            "override"
+                        ],
+                        "example": "plan",
+                        "type": "string"
+                    },
                     "version": {
                         "example": 1,
                         "format": "int64",
@@ -3085,9 +3454,13 @@
                     "enabled",
                     "intervalCount",
                     "intervalUnit",
+                    "planKey",
+                    "planName",
+                    "planVersion",
                     "quantity",
                     "rolloverCap",
                     "scheduleAnchorAt",
+                    "sourceKind",
                     "version"
                 ],
                 "type": "object"
@@ -5157,6 +5530,471 @@
                 ]
             }
         },
+        "/v1/allowance-plans": {
+            "get": {
+                "description": "Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.",
+                "parameters": [
+                    {
+                        "description": "Filter by an active meter key.",
+                        "in": "query",
+                        "name": "meterKey",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The cursor from the previous response.",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Page size.",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 20,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlans"
+                                }
+                            }
+                        },
+                        "description": "Allowance plan configuration."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid plan, cursor, or limit."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The active plan or accessible resource was not found."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanConflict"
+                                }
+                            }
+                        },
+                        "description": "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance plan operation failed."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "List reusable allowance plans for an environment.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            },
+            "post": {
+                "description": "Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/models.AllowancePlanCreateRequest",
+                                "summary": "request",
+                                "description": "Allowance plan configuration."
+                            }
+                        }
+                    },
+                    "description": "Allowance plan configuration.",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlan"
+                                }
+                            }
+                        },
+                        "description": "Allowance plan configuration."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid plan, cursor, or limit."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The active plan or accessible resource was not found."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanConflict"
+                                }
+                            }
+                        },
+                        "description": "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance plan operation failed."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "Create a reusable allowance plan for one active meter.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            }
+        },
+        "/v1/allowance-plans/{planKey}": {
+            "delete": {
+                "description": "Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.",
+                "parameters": [
+                    {
+                        "description": "The durable lowercase allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The latest plan version.",
+                        "in": "query",
+                        "name": "version",
+                        "required": true,
+                        "schema": {
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The unused plan was archived."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid plan, cursor, or limit."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The active plan or accessible resource was not found."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanConflict"
+                                }
+                            }
+                        },
+                        "description": "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance plan operation failed."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "Archive an unused allowance plan.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            },
+            "get": {
+                "description": "Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.",
+                "parameters": [
+                    {
+                        "description": "The durable lowercase allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlan"
+                                }
+                            }
+                        },
+                        "description": "Allowance plan configuration."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid plan, cursor, or limit."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The active plan or accessible resource was not found."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanConflict"
+                                }
+                            }
+                        },
+                        "description": "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance plan operation failed."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "Read one reusable allowance plan.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            },
+            "put": {
+                "description": "Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.",
+                "parameters": [
+                    {
+                        "description": "The durable lowercase allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/models.AllowancePlanUpdateRequest",
+                                "summary": "request",
+                                "description": "Allowance plan configuration."
+                            }
+                        }
+                    },
+                    "description": "Allowance plan configuration.",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlan"
+                                }
+                            }
+                        },
+                        "description": "Allowance plan configuration."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid plan, cursor, or limit."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The active plan or accessible resource was not found."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanConflict"
+                                }
+                            }
+                        },
+                        "description": "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance plan operation failed."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "Publish the next version of an allowance plan.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            }
+        },
         "/v1/analytics": {
             "get": {
                 "parameters": [
@@ -6342,7 +7180,7 @@
                         "in": "query",
                         "name": "limit",
                         "schema": {
-                            "default": 25,
+                            "default": 20,
                             "maximum": 100,
                             "minimum": 1,
                             "type": "integer"
@@ -6417,6 +7255,115 @@
                     }
                 ],
                 "summary": "List issued allowance periods and their rollover and recovery quantities.",
+                "tags": [
+                    "Allowances"
+                ]
+            }
+        },
+        "/v1/customers/{customerId}/balances/{meterKey}/allowance/source": {
+            "put": {
+                "description": "A planKey follows that plan; assigning the same plan restores inheritance after an explicit override. A null or omitted planKey detaches, copying the latest pending customer settings or effective inherited settings. StartsAt is immutable; version zero creates, later writes require the latest customer allowance version. Existing changes take effect next renewal. A new assignment receives the full current period using at least the selected plan version without retrospective issuance. Direct allowance writes retain the assigned plan as an override.",
+                "parameters": [
+                    {
+                        "description": "The integrating application customer identifier.",
+                        "in": "path",
+                        "name": "customerId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The active meter key.",
+                        "in": "path",
+                        "name": "meterKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/models.AllowanceSourceRequest",
+                                "summary": "request",
+                                "description": "The selected plan key, or null to detach."
+                            }
+                        }
+                    },
+                    "description": "The selected plan key, or null to detach.",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.RecurringAllowance"
+                                }
+                            }
+                        },
+                        "description": "Current and pending allowance sources."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowanceInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid allowance, plan key, or subject."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The selected active plan or resource is unavailable."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowanceConflict"
+                                }
+                            }
+                        },
+                        "description": "A stale customer version, immutable start change, inactive environment, or quantity overflow prevents assignment."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance source could not be changed."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "Assign, restore, switch, or detach an inherited allowance plan.",
                 "tags": [
                     "Allowances"
                 ]
@@ -7284,6 +8231,598 @@
                 "summary": "Activate the selected project environment explicitly.",
                 "tags": [
                     "Projects"
+                ]
+            }
+        },
+        "/v1/projects/{projectId}/environments/{environment}/allowance-plans": {
+            "get": {
+                "description": "Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.",
+                "parameters": [
+                    {
+                        "description": "The immutable project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sandbox or Live.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Filter by an active meter key.",
+                        "in": "query",
+                        "name": "meterKey",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The cursor from the previous response.",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Page size.",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 20,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlans"
+                                }
+                            }
+                        },
+                        "description": "Allowance plan configuration."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid plan, cursor, or limit."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The active plan or accessible resource was not found."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanConflict"
+                                }
+                            }
+                        },
+                        "description": "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance plan operation failed."
+                    }
+                },
+                "security": [
+                    {
+                        "localCookieSession": []
+                    },
+                    {
+                        "productionCookieSession": []
+                    }
+                ],
+                "summary": "List reusable allowance plans for an environment.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            },
+            "post": {
+                "description": "Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.",
+                "parameters": [
+                    {
+                        "description": "The immutable project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sandbox or Live.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/models.AllowancePlanCreateRequest",
+                                "summary": "request",
+                                "description": "Allowance plan configuration."
+                            }
+                        }
+                    },
+                    "description": "Allowance plan configuration.",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlan"
+                                }
+                            }
+                        },
+                        "description": "Allowance plan configuration."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid plan, cursor, or limit."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The active plan or accessible resource was not found."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanConflict"
+                                }
+                            }
+                        },
+                        "description": "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance plan operation failed."
+                    }
+                },
+                "security": [
+                    {
+                        "localCookieSession": []
+                    },
+                    {
+                        "productionCookieSession": []
+                    }
+                ],
+                "summary": "Create a reusable allowance plan for one active meter.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            }
+        },
+        "/v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}": {
+            "delete": {
+                "description": "Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.",
+                "parameters": [
+                    {
+                        "description": "The immutable project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sandbox or Live.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The durable lowercase allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The latest plan version.",
+                        "in": "query",
+                        "name": "version",
+                        "required": true,
+                        "schema": {
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The unused plan was archived."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid plan, cursor, or limit."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The active plan or accessible resource was not found."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanConflict"
+                                }
+                            }
+                        },
+                        "description": "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance plan operation failed."
+                    }
+                },
+                "security": [
+                    {
+                        "localCookieSession": []
+                    },
+                    {
+                        "productionCookieSession": []
+                    }
+                ],
+                "summary": "Archive an unused allowance plan.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            },
+            "get": {
+                "description": "Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.",
+                "parameters": [
+                    {
+                        "description": "The immutable project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sandbox or Live.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The durable lowercase allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlan"
+                                }
+                            }
+                        },
+                        "description": "Allowance plan configuration."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid plan, cursor, or limit."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The active plan or accessible resource was not found."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanConflict"
+                                }
+                            }
+                        },
+                        "description": "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance plan operation failed."
+                    }
+                },
+                "security": [
+                    {
+                        "localCookieSession": []
+                    },
+                    {
+                        "productionCookieSession": []
+                    }
+                ],
+                "summary": "Read one reusable allowance plan.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            },
+            "put": {
+                "description": "Plans do not charge customers. The meter, key, and recurrence interval are immutable. Quantity, rollover cap, enabled state, and name edits publish an immutable version and apply at each following customer renewal, preserving the current grant and explicit overrides. Keys remain reserved after archive. Archive rejects retained associations and current or pending inherited sources.",
+                "parameters": [
+                    {
+                        "description": "The immutable project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sandbox or Live.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The durable lowercase allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/models.AllowancePlanUpdateRequest",
+                                "summary": "request",
+                                "description": "Allowance plan configuration."
+                            }
+                        }
+                    },
+                    "description": "Allowance plan configuration.",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlan"
+                                }
+                            }
+                        },
+                        "description": "Allowance plan configuration."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid plan, cursor, or limit."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The active plan or accessible resource was not found."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanConflict"
+                                }
+                            }
+                        },
+                        "description": "A stale revision, reserved key, active binding, or inactive environment prevents the change."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance plan operation failed."
+                    }
+                },
+                "security": [
+                    {
+                        "localCookieSession": []
+                    },
+                    {
+                        "productionCookieSession": []
+                    }
+                ],
+                "summary": "Publish the next version of an allowance plan.",
+                "tags": [
+                    "Allowance plans"
                 ]
             }
         },
@@ -9123,7 +10662,7 @@
                         "in": "query",
                         "name": "limit",
                         "schema": {
-                            "default": 25,
+                            "default": 20,
                             "maximum": 100,
                             "minimum": 1,
                             "type": "integer"
@@ -9201,6 +10740,140 @@
                     }
                 ],
                 "summary": "List issued allowance periods and their rollover and recovery quantities.",
+                "tags": [
+                    "Allowances"
+                ]
+            }
+        },
+        "/v1/projects/{projectId}/environments/{environment}/customers/{customerId}/balances/{meterKey}/allowance/source": {
+            "put": {
+                "description": "A planKey follows that plan; assigning the same plan restores inheritance after an explicit override. A null or omitted planKey detaches, copying the latest pending customer settings or effective inherited settings. StartsAt is immutable; version zero creates, later writes require the latest customer allowance version. Existing changes take effect next renewal. A new assignment receives the full current period using at least the selected plan version without retrospective issuance. Direct allowance writes retain the assigned plan as an override.",
+                "parameters": [
+                    {
+                        "description": "The immutable project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sandbox or Live.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The integrating application customer identifier.",
+                        "in": "path",
+                        "name": "customerId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The active meter key.",
+                        "in": "path",
+                        "name": "meterKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/models.AllowanceSourceRequest",
+                                "summary": "request",
+                                "description": "The selected plan key, or null to detach."
+                            }
+                        }
+                    },
+                    "description": "The selected plan key, or null to detach.",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.RecurringAllowance"
+                                }
+                            }
+                        },
+                        "description": "Current and pending allowance sources."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowanceInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid allowance, plan key, or subject."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The selected active plan or resource is unavailable."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowanceConflict"
+                                }
+                            }
+                        },
+                        "description": "A stale customer version, immutable start change, inactive environment, or quantity overflow prevents assignment."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance source could not be changed."
+                    }
+                },
+                "security": [
+                    {
+                        "localCookieSession": []
+                    },
+                    {
+                        "productionCookieSession": []
+                    }
+                ],
+                "summary": "Assign, restore, switch, or detach an inherited allowance plan.",
                 "tags": [
                     "Allowances"
                 ]
