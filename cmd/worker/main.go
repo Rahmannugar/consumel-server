@@ -33,9 +33,8 @@ const (
 	// Redis publication is shorter I/O and can safely use a wider pool than
 	// provider delivery without increasing the PostgreSQL claim batch.
 	outboxConcurrency = 20
-	// databasePoolDefault matches the execution slots so no slot waits on a
-	// pooled connection.
-	databasePoolDefault int32 = 32
+	// Worker jobs share the database pool and release connections during external I/O.
+	databasePoolDefault int32 = 30
 )
 
 type workerResult struct {
