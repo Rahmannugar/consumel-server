@@ -29,8 +29,9 @@ Normal reads exclude lifecycle-inactive resources. Database constraints and
 short, consistently ordered locks protect transactional invariants.
 
 Business writes and their outbox events commit together. The relay publishes
-committed events to Redis Streams; consumers process at least once with durable
-idempotency and explicit retry/recovery behavior. Slow providers stay outside
+committed events to Redis Streams. The periodic scan continues during
+listener outages. The relay reestablishes LISTEN before rescanning the outbox.
+Consumers process at least once with durable idempotency and explicit recovery. Slow providers stay outside
 synchronous product transactions. Each workload has its own bounded capacity.
 
 Prepared statements remain cached, with parameter-specific PostgreSQL planning

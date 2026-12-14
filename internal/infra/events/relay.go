@@ -3,7 +3,6 @@ package events
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -25,6 +24,10 @@ const (
 	defaultPublishLease   = 30 * time.Second
 	streamMaximumLength   = 50_000
 	maximumPublishError   = 1000
+	listenerRetryInitial  = 250 * time.Millisecond
+	listenerRetryMaximum  = 5 * time.Second
+	listenerConnectLimit  = 5 * time.Second
+	listenerCloseLimit    = time.Second
 )
 
 type Relay struct {
@@ -55,8 +58,12 @@ func NewRelay(
 
 func (relay *Relay) Run(ctx context.Context) error {
 	wake := make(chan struct{}, 1)
-	listenerErrors := make(chan error, 1)
-	go relay.listen(ctx, wake, listenerErrors)
+	listenerDone := make(chan struct{})
+	go func() {
+		defer close(listenerDone)
+		relay.listen(ctx, wake)
+	}()
+	defer func() { <-listenerDone }()
 
 	ticker := time.NewTicker(relay.pollInterval)
 	defer ticker.Stop()
@@ -65,12 +72,6 @@ func (relay *Relay) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return nil
-		case err := <-listenerErrors:
-			if err != nil && !errors.Is(err, context.Canceled) {
-				relay.logger.WarnContext(ctx, "Outbox notification listener stopped; polling remains active",
-					"event", "outbox.listener.failed", "operation", "outbox.listen", "error", err)
-			}
-			listenerErrors = nil
 		case <-wake:
 			relay.drain(ctx)
 		case <-ticker.C:
@@ -79,25 +80,66 @@ func (relay *Relay) Run(ctx context.Context) error {
 	}
 }
 
-func (relay *Relay) listen(ctx context.Context, wake chan<- struct{}, failures chan<- error) {
-	connection, err := relay.pool.Acquire(ctx)
-	if err != nil {
-		failures <- fmt.Errorf("acquire outbox listener connection: %w", err)
-		return
-	}
-	defer connection.Release()
-	if _, err := connection.Exec(ctx, "LISTEN outbox_events"); err != nil {
-		failures <- fmt.Errorf("listen for outbox events: %w", err)
-		return
-	}
-	for {
-		if _, err := connection.Conn().WaitForNotification(ctx); err != nil {
-			failures <- err
+func (relay *Relay) listen(ctx context.Context, wake chan<- struct{}) {
+	delay := listenerRetryInitial
+	for ctx.Err() == nil {
+		subscribedAt, err := relay.listenConnection(ctx, wake, delay != listenerRetryInitial)
+		if ctx.Err() != nil {
 			return
 		}
+		// Keep backing off if a connection succeeds but drops again immediately.
+		if !subscribedAt.IsZero() && time.Since(subscribedAt) >= listenerRetryMaximum {
+			delay = listenerRetryInitial
+		}
+		level := slog.LevelDebug
+		if delay == listenerRetryInitial {
+			level = slog.LevelWarn
+		}
+		relay.logger.Log(ctx, level, "Outbox notification listener unavailable. Polling remains active.",
+			"event", "outbox.listener.failed", "operation", "outbox.listen",
+			"retry_after_ms", delay.Milliseconds(), "error", err)
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		delay = min(delay*2, listenerRetryMaximum)
+	}
+}
+
+func (relay *Relay) listenConnection(ctx context.Context, wake chan<- struct{}, recovering bool) (time.Time, error) {
+	setup, cancel := context.WithTimeout(ctx, listenerConnectLimit)
+	connection, err := relay.pool.Acquire(setup)
+	if err != nil {
+		cancel()
+		return time.Time{}, fmt.Errorf("acquire outbox listener connection: %w", err)
+	}
+	// Discard the dedicated session so a live subscription cannot return to the pool.
+	defer func() {
+		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), listenerCloseLimit)
+		defer stop()
+		_ = connection.Conn().Close(cleanup)
+		connection.Release()
+	}()
+	_, err = connection.Exec(setup, "LISTEN outbox_events")
+	cancel()
+	if err != nil {
+		return time.Time{}, fmt.Errorf("listen for outbox events: %w", err)
+	}
+	subscribedAt := time.Now()
+	if recovering {
+		relay.logger.InfoContext(ctx, "Outbox notification listener recovered",
+			"event", "outbox.listener.recovered", "operation", "outbox.listen")
+	}
+	// Subscribe before waking the durable scan so commits during the gap are recovered.
+	for {
 		select {
 		case wake <- struct{}{}:
 		default:
+		}
+		if _, err := connection.Conn().WaitForNotification(ctx); err != nil {
+			return subscribedAt, fmt.Errorf("wait for outbox notification: %w", err)
 		}
 	}
 }
