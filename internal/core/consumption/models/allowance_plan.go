@@ -92,3 +92,33 @@ type AllowanceSourceRequest struct {
 	StartsAt time.Time `json:"startsAt" validate:"required" format:"date-time" example:"2026-12-01T09:00:00Z"`
 	Version  int64     `json:"version" validate:"min=0" example:"0"`
 }
+
+type AllowancePlanAssignment struct {
+	CustomerID         string     `json:"customerId" validate:"required" example:"cust_northwind"`
+	CustomerName       *string    `json:"customerName,omitempty" example:"Northwind Studio"`
+	Retained           bool       `json:"retained" validate:"required" example:"true"`
+	Current            bool       `json:"current" validate:"required" example:"false"`
+	Pending            bool       `json:"pending" validate:"required" example:"true"`
+	PendingEffectiveAt *time.Time `json:"pendingEffectiveAt,omitempty" format:"date-time" example:"2026-12-01T09:00:00Z"`
+}
+
+type AllowancePlanAssignments struct {
+	Assignments []AllowancePlanAssignment `json:"assignments" validate:"required"`
+	NextCursor  *string                   `json:"nextCursor,omitempty" example:"019a5db9-3e67-7000-8000-000000000002"`
+}
+
+type AllowancePlanRevision struct {
+	Version     int64     `json:"version" validate:"required" example:"2"`
+	Name        string    `json:"name" validate:"required" example:"Basic allowance"`
+	Quantity    int64     `json:"quantity" validate:"required" example:"1500"`
+	RolloverCap int64     `json:"rolloverCap" validate:"required" example:"2000"`
+	Enabled     bool      `json:"enabled" validate:"required" example:"true"`
+	SourceType  string    `json:"sourceType" validate:"required" enums:"dashboard_user,api_key" example:"dashboard_user"`
+	SourceID    uuid.UUID `json:"sourceId" validate:"required" format:"uuid" example:"019a5db9-3e67-7000-8000-000000000002"`
+	CreatedAt   time.Time `json:"createdAt" validate:"required" format:"date-time" example:"2026-12-01T09:00:00Z"`
+}
+
+type AllowancePlanRevisionPage struct {
+	Revisions  []AllowancePlanRevision `json:"revisions" validate:"required"`
+	NextCursor *string                 `json:"nextCursor,omitempty" example:"2"`
+}

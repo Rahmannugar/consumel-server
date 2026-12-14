@@ -61,8 +61,10 @@ captured after locking. Logical period boundaries select the applicable plan
 revision; first assignment snapshots a minimum selected version. Recovery folds
 untouched periods by revision transitions rather than elapsed periods. Period
 history records the actual plan revision and actor. Archived history stays
-readable; archive rejects retained associations and current/pending inherited
-sources, and keys remain reserved.
+readable by key. Assignment reads and archival share the same query for
+retained associations and current or pending inherited sources. Archive checks
+for blockers under the plan write lock and keeps the key reserved. Reusing
+historical settings publishes a new revision through the normal version check.
 
 V1 recurring schedules use UTC only. Subscription-period alignment, wider
 segment assignment, and organization billing periods remain separate work.

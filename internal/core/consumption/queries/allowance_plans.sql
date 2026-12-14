@@ -49,11 +49,45 @@ ORDER BY p.created_at DESC,p.id DESC LIMIT sqlc.arg(page_size);
 SELECT m.id FROM meters m JOIN project_environment_meters pem ON pem.meter_id=m.id AND pem.project_environment_id=$1 AND pem.archived_at IS NULL
 WHERE m.meter_key=$2;
 
--- name: AllowancePlanInUse :one
-SELECT (EXISTS(SELECT 1 FROM recurring_allowances a WHERE a.assigned_plan_id=$1)
- OR EXISTS(SELECT 1 FROM allowance_revisions r WHERE r.plan_id=$1
- AND (r.version=(SELECT r2.version FROM allowance_revisions r2 WHERE r2.allowance_id=r.allowance_id AND r2.effective_at<=clock_timestamp() ORDER BY r2.effective_at DESC,r2.version DESC LIMIT 1)
- OR r.version=(SELECT r2.version FROM allowance_revisions r2 WHERE r2.allowance_id=r.allowance_id AND r2.effective_at>clock_timestamp() ORDER BY r2.effective_at,r2.version DESC LIMIT 1))))::boolean AS in_use;
+-- name: ListAllowancePlanAssignments :many
+WITH candidates AS (
+    SELECT a.id FROM recurring_allowances a
+    WHERE a.assigned_plan_id = sqlc.arg(plan_id) AND a.id > sqlc.arg(after_id)
+    UNION
+    SELECT r.allowance_id FROM allowance_revisions r
+    WHERE r.plan_id = sqlc.arg(plan_id) AND r.allowance_id > sqlc.arg(after_id)
+)
+SELECT a.id AS allowance_id, c.customer_id, c.name AS customer_name,
+       COALESCE(a.assigned_plan_id = p.id, false)::boolean AS retained,
+       COALESCE(current_source.plan_id = p.id, false)::boolean AS current,
+       COALESCE(pending_source.plan_id = p.id, false)::boolean AS pending,
+       CASE WHEN pending_source.plan_id = p.id THEN pending_source.effective_at END::timestamptz AS pending_effective_at
+FROM candidates
+JOIN recurring_allowances a ON a.id = candidates.id
+JOIN allowance_plans p ON p.id = sqlc.arg(plan_id)
+JOIN balances b ON b.id = a.balance_id AND b.project_environment_id = p.project_environment_id AND b.meter_id = p.meter_id
+JOIN customers c ON c.id = b.customer_id AND c.project_environment_id = b.project_environment_id
+LEFT JOIN LATERAL (
+    SELECT r.plan_id FROM allowance_revisions r
+    WHERE r.allowance_id = a.id AND r.effective_at <= statement_timestamp()
+    ORDER BY r.effective_at DESC, r.version DESC LIMIT 1
+) current_source ON true
+LEFT JOIN LATERAL (
+    SELECT r.plan_id, r.effective_at FROM allowance_revisions r
+    WHERE r.allowance_id = a.id AND r.effective_at > statement_timestamp()
+    ORDER BY r.effective_at, r.version DESC LIMIT 1
+) pending_source ON true
+WHERE a.assigned_plan_id = p.id OR current_source.plan_id = p.id OR pending_source.plan_id = p.id
+ORDER BY a.id LIMIT sqlc.arg(page_size);
+
+-- name: AllowancePlanAuditID :one
+SELECT id FROM allowance_plans WHERE project_environment_id = $1 AND plan_key = $2;
+
+-- name: ListAllowancePlanRevisions :many
+SELECT version, name, quantity, rollover_cap, enabled, source_type, source_id, created_at
+FROM allowance_plan_revisions
+WHERE plan_id = sqlc.arg(plan_id) AND (sqlc.narg(before_version)::bigint IS NULL OR version < sqlc.narg(before_version))
+ORDER BY version DESC LIMIT sqlc.arg(page_size);
 
 -- name: ArchiveAllowancePlan :exec
 UPDATE allowance_plans SET archived_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1;

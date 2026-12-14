@@ -245,3 +245,81 @@ func ArchiveDashboardAllowancePlan() {}
 // @Security productionCookieSession
 // @Router /v1/projects/{projectId}/environments/{environment}/customers/{customerId}/balances/{meterKey}/allowance/source [put]
 func PutDashboardAllowanceSource() {}
+
+// @description Possible codes: invalid_cursor, invalid_limit, invalid_request.
+type AllowancePlanAuditInvalid struct {
+	Error AllowancePlanAuditInvalidError `json:"error" validate:"required"`
+}
+
+type AllowancePlanAuditInvalidError struct {
+	Code    string `json:"code" validate:"required" example:"invalid_cursor"`
+	Message string `json:"message" validate:"required" example:"Use the next cursor returned for this allowance plan view."`
+}
+
+// @Summary List customer associations blocking allowance plan archival.
+// @Description Each customer can have multiple reasons. Retained means the plan is still associated with the allowance, which can include an override. Current and pending mean the current or next scheduled allowance revision inherits from this plan. The pending timestamp is present only when the next revision inherits this plan.
+// @Tags Allowance plans
+// @Param planKey path string true "The durable lowercase allowance plan key."
+// @Param cursor query string false "The next cursor returned by this view."
+// @Param limit query int false "Page size." minimum(1) maximum(100) default(20)
+// @Success 200 {object} models.AllowancePlanAssignments "List customer associations blocking allowance plan archival."
+// @Failure 400 {object} AllowancePlanAuditInvalid "The cursor or page size is invalid."
+// @Failure 401 {object} InvalidAPIKey "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The plan or accessible environment was not found."
+// @Failure 500 {object} BalanceFailed "The allowance plan view could not be loaded."
+// @Security projectAPIKey
+// @Router /v1/allowance-plans/{planKey}/assignments [get]
+func ListPublicAllowancePlanAssignments() {}
+
+// @Summary List immutable allowance plan revisions from newest to oldest.
+// @Description Each revision records its settings, publication time and actor. History remains readable by key after archival. Reusing an earlier configuration uses the normal update operation to publish a new revision.
+// @Tags Allowance plans
+// @Param planKey path string true "The durable lowercase allowance plan key."
+// @Param cursor query string false "The next cursor returned by this view."
+// @Param limit query int false "Page size." minimum(1) maximum(100) default(20)
+// @Success 200 {object} models.AllowancePlanRevisionPage "List immutable allowance plan revisions from newest to oldest."
+// @Failure 400 {object} AllowancePlanAuditInvalid "The cursor or page size is invalid."
+// @Failure 401 {object} InvalidAPIKey "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The plan or accessible environment was not found."
+// @Failure 500 {object} BalanceFailed "The allowance plan view could not be loaded."
+// @Security projectAPIKey
+// @Router /v1/allowance-plans/{planKey}/revisions [get]
+func ListPublicAllowancePlanRevisions() {}
+
+// @Summary List customer associations blocking allowance plan archival.
+// @Description Each customer can have multiple reasons. Retained means the plan is still associated with the allowance, which can include an override. Current and pending mean the current or next scheduled allowance revision inherits from this plan. The pending timestamp is present only when the next revision inherits this plan.
+// @Tags Allowance plans
+// @Param projectId path string true "The immutable project ID."
+// @Param environment path string true "Sandbox or Live." Enums(sandbox,live)
+// @Param planKey path string true "The durable lowercase allowance plan key."
+// @Param cursor query string false "The next cursor returned by this view."
+// @Param limit query int false "Page size." minimum(1) maximum(100) default(20)
+// @Success 200 {object} models.AllowancePlanAssignments "List customer associations blocking allowance plan archival."
+// @Failure 400 {object} AllowancePlanAuditInvalid "The path, cursor, or page size is invalid."
+// @Failure 401 {object} NotAuthenticated "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The plan or accessible environment was not found."
+// @Failure 409 {object} AllowancePlanConflict "The environment is inactive."
+// @Failure 500 {object} BalanceFailed "The allowance plan view could not be loaded."
+// @Security localCookieSession
+// @Security productionCookieSession
+// @Router /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/assignments [get]
+func ListDashboardAllowancePlanAssignments() {}
+
+// @Summary List immutable allowance plan revisions from newest to oldest.
+// @Description Each revision records its settings, publication time and actor. History remains readable by key after archival. Reusing an earlier configuration uses the normal update operation to publish a new revision.
+// @Tags Allowance plans
+// @Param projectId path string true "The immutable project ID."
+// @Param environment path string true "Sandbox or Live." Enums(sandbox,live)
+// @Param planKey path string true "The durable lowercase allowance plan key."
+// @Param cursor query string false "The next cursor returned by this view."
+// @Param limit query int false "Page size." minimum(1) maximum(100) default(20)
+// @Success 200 {object} models.AllowancePlanRevisionPage "List immutable allowance plan revisions from newest to oldest."
+// @Failure 400 {object} AllowancePlanAuditInvalid "The path, cursor, or page size is invalid."
+// @Failure 401 {object} NotAuthenticated "Authentication is required."
+// @Failure 404 {object} AllowancePlanMissing "The plan or accessible environment was not found."
+// @Failure 409 {object} AllowancePlanConflict "The environment is inactive."
+// @Failure 500 {object} BalanceFailed "The allowance plan view could not be loaded."
+// @Security localCookieSession
+// @Security productionCookieSession
+// @Router /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/revisions [get]
+func ListDashboardAllowancePlanRevisions() {}

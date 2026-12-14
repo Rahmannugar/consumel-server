@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"github.com/Rahmannugar/consumel-server/internal/common/ids"
 	models "github.com/Rahmannugar/consumel-server/internal/core/consumption/models"
@@ -161,11 +162,11 @@ func (r *AllowancePlanRepository) Archive(ctx context.Context, env uuid.UUID, ke
 	if p.Version != version {
 		return models.ErrAllowancePlanConflict
 	}
-	used, err := q.AllowancePlanInUse(ctx, pgtype.UUID{Bytes: p.ID, Valid: true})
+	assignments, err := q.ListAllowancePlanAssignments(ctx, db.ListAllowancePlanAssignmentsParams{PlanID: p.ID, PageSize: 1})
 	if err != nil {
 		return err
 	}
-	if used {
+	if len(assignments) != 0 {
 		return models.ErrAllowancePlanInUse
 	}
 	if err = q.ArchiveAllowancePlan(ctx, p.ID); err != nil {
@@ -175,4 +176,67 @@ func (r *AllowancePlanRepository) Archive(ctx context.Context, env uuid.UUID, ke
 }
 func allowancePlanView(row db.AllowancePlanByKeyRow) models.AllowancePlan {
 	return models.AllowancePlan{ID: row.ID, Key: row.PlanKey, Name: row.Name, MeterKey: row.MeterKey, IntervalUnit: row.IntervalUnit, IntervalCount: row.IntervalCount, Quantity: row.Quantity, RolloverCap: row.RolloverCap, Enabled: row.Enabled, Version: row.Version, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time}
+}
+
+func (r *AllowancePlanRepository) ListAssignments(ctx context.Context, env uuid.UUID, key string, after uuid.UUID, limit int) (models.AllowancePlanAssignments, error) {
+	plan, err := r.Get(ctx, env, key)
+	if err != nil {
+		return models.AllowancePlanAssignments{}, err
+	}
+	rows, err := db.New(r.pool).ListAllowancePlanAssignments(ctx, db.ListAllowancePlanAssignmentsParams{
+		PlanID: plan.ID, AfterID: after, PageSize: int32(limit + 1),
+	})
+	if err != nil {
+		return models.AllowancePlanAssignments{}, err
+	}
+	count := min(limit, len(rows))
+	page := models.AllowancePlanAssignments{Assignments: make([]models.AllowancePlanAssignment, 0, count)}
+	for _, row := range rows[:count] {
+		assignment := models.AllowancePlanAssignment{
+			CustomerID: row.CustomerID, CustomerName: row.CustomerName,
+			Retained: row.Retained, Current: row.Current, Pending: row.Pending,
+		}
+		if row.PendingEffectiveAt.Valid {
+			at := row.PendingEffectiveAt.Time.UTC()
+			assignment.PendingEffectiveAt = &at
+		}
+		page.Assignments = append(page.Assignments, assignment)
+	}
+	if count < len(rows) {
+		cursor := rows[count-1].AllowanceID.String()
+		page.NextCursor = &cursor
+	}
+	return page, nil
+}
+
+func (r *AllowancePlanRepository) ListRevisions(ctx context.Context, env uuid.UUID, key string, before int64, limit int) (models.AllowancePlanRevisionPage, error) {
+	q := db.New(r.pool)
+	id, err := q.AllowancePlanAuditID(ctx, db.AllowancePlanAuditIDParams{ProjectEnvironmentID: env, PlanKey: key})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return models.AllowancePlanRevisionPage{}, models.ErrAllowancePlanNotFound
+	}
+	if err != nil {
+		return models.AllowancePlanRevisionPage{}, err
+	}
+	params := db.ListAllowancePlanRevisionsParams{PlanID: id, PageSize: int32(limit + 1)}
+	if before > 0 {
+		params.BeforeVersion = &before
+	}
+	rows, err := q.ListAllowancePlanRevisions(ctx, params)
+	if err != nil {
+		return models.AllowancePlanRevisionPage{}, err
+	}
+	count := min(limit, len(rows))
+	page := models.AllowancePlanRevisionPage{Revisions: make([]models.AllowancePlanRevision, 0, count)}
+	for _, row := range rows[:count] {
+		page.Revisions = append(page.Revisions, models.AllowancePlanRevision{
+			Version: row.Version, Name: row.Name, Quantity: row.Quantity, RolloverCap: row.RolloverCap,
+			Enabled: row.Enabled, SourceType: row.SourceType, SourceID: row.SourceID, CreatedAt: row.CreatedAt.Time.UTC(),
+		})
+	}
+	if count < len(rows) {
+		cursor := strconv.FormatInt(rows[count-1].Version, 10)
+		page.NextCursor = &cursor
+	}
+	return page, nil
 }

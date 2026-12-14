@@ -35,6 +35,61 @@
                 ],
                 "type": "object"
             },
+            "models.AllowancePlanAssignment": {
+                "properties": {
+                    "current": {
+                        "example": false,
+                        "type": "boolean"
+                    },
+                    "customerId": {
+                        "example": "cust_northwind",
+                        "type": "string"
+                    },
+                    "customerName": {
+                        "example": "Northwind Studio",
+                        "type": "string"
+                    },
+                    "pending": {
+                        "example": true,
+                        "type": "boolean"
+                    },
+                    "pendingEffectiveAt": {
+                        "example": "2026-12-01T09:00:00Z",
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "retained": {
+                        "example": true,
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "current",
+                    "customerId",
+                    "pending",
+                    "retained"
+                ],
+                "type": "object"
+            },
+            "models.AllowancePlanAssignments": {
+                "properties": {
+                    "assignments": {
+                        "items": {
+                            "$ref": "#/components/schemas/models.AllowancePlanAssignment"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "nextCursor": {
+                        "example": "019a5db9-3e67-7000-8000-000000000002",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "assignments"
+                ],
+                "type": "object"
+            },
             "models.AllowancePlanCreateRequest": {
                 "properties": {
                     "enabled": {
@@ -93,6 +148,78 @@
                     "meterKey",
                     "name",
                     "quantity"
+                ],
+                "type": "object"
+            },
+            "models.AllowancePlanRevision": {
+                "properties": {
+                    "createdAt": {
+                        "example": "2026-12-01T09:00:00Z",
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "enabled": {
+                        "example": true,
+                        "type": "boolean"
+                    },
+                    "name": {
+                        "example": "Basic allowance",
+                        "type": "string"
+                    },
+                    "quantity": {
+                        "example": 1500,
+                        "type": "integer"
+                    },
+                    "rolloverCap": {
+                        "example": 2000,
+                        "type": "integer"
+                    },
+                    "sourceId": {
+                        "example": "019a5db9-3e67-7000-8000-000000000002",
+                        "format": "uuid",
+                        "type": "string"
+                    },
+                    "sourceType": {
+                        "enum": [
+                            "dashboard_user",
+                            "api_key"
+                        ],
+                        "example": "dashboard_user",
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 2,
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "createdAt",
+                    "enabled",
+                    "name",
+                    "quantity",
+                    "rolloverCap",
+                    "sourceId",
+                    "sourceType",
+                    "version"
+                ],
+                "type": "object"
+            },
+            "models.AllowancePlanRevisionPage": {
+                "properties": {
+                    "nextCursor": {
+                        "example": "2",
+                        "type": "string"
+                    },
+                    "revisions": {
+                        "items": {
+                            "$ref": "#/components/schemas/models.AllowancePlanRevision"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "revisions"
                 ],
                 "type": "object"
             },
@@ -744,6 +871,35 @@
                     "rolloverCap",
                     "updatedAt",
                     "version"
+                ],
+                "type": "object"
+            },
+            "openapi.AllowancePlanAuditInvalid": {
+                "description": "Possible codes: invalid_cursor, invalid_limit, invalid_request.",
+                "properties": {
+                    "error": {
+                        "$ref": "#/components/schemas/openapi.AllowancePlanAuditInvalidError"
+                    }
+                },
+                "required": [
+                    "error"
+                ],
+                "type": "object"
+            },
+            "openapi.AllowancePlanAuditInvalidError": {
+                "properties": {
+                    "code": {
+                        "example": "invalid_cursor",
+                        "type": "string"
+                    },
+                    "message": {
+                        "example": "Use the next cursor returned for this allowance plan view.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "message"
                 ],
                 "type": "object"
             },
@@ -5995,6 +6151,198 @@
                 ]
             }
         },
+        "/v1/allowance-plans/{planKey}/assignments": {
+            "get": {
+                "description": "Each customer can have multiple reasons. Retained means the plan is still associated with the allowance, which can include an override. Current and pending mean the current or next scheduled allowance revision inherits from this plan. The pending timestamp is present only when the next revision inherits this plan.",
+                "parameters": [
+                    {
+                        "description": "The durable lowercase allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The next cursor returned by this view.",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Page size.",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 20,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.AllowancePlanAssignments"
+                                }
+                            }
+                        },
+                        "description": "List customer associations blocking allowance plan archival."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanAuditInvalid"
+                                }
+                            }
+                        },
+                        "description": "The cursor or page size is invalid."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The plan or accessible environment was not found."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance plan view could not be loaded."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "List customer associations blocking allowance plan archival.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            }
+        },
+        "/v1/allowance-plans/{planKey}/revisions": {
+            "get": {
+                "description": "Each revision records its settings, publication time and actor. History remains readable by key after archival. Reusing an earlier configuration uses the normal update operation to publish a new revision.",
+                "parameters": [
+                    {
+                        "description": "The durable lowercase allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The next cursor returned by this view.",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Page size.",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 20,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.AllowancePlanRevisionPage"
+                                }
+                            }
+                        },
+                        "description": "List immutable allowance plan revisions from newest to oldest."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanAuditInvalid"
+                                }
+                            }
+                        },
+                        "description": "The cursor or page size is invalid."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The plan or accessible environment was not found."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance plan view could not be loaded."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "List immutable allowance plan revisions from newest to oldest.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            }
+        },
         "/v1/analytics": {
             "get": {
                 "parameters": [
@@ -8821,6 +9169,268 @@
                     }
                 ],
                 "summary": "Publish the next version of an allowance plan.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            }
+        },
+        "/v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/assignments": {
+            "get": {
+                "description": "Each customer can have multiple reasons. Retained means the plan is still associated with the allowance, which can include an override. Current and pending mean the current or next scheduled allowance revision inherits from this plan. The pending timestamp is present only when the next revision inherits this plan.",
+                "parameters": [
+                    {
+                        "description": "The immutable project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sandbox or Live.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The durable lowercase allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The next cursor returned by this view.",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Page size.",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 20,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.AllowancePlanAssignments"
+                                }
+                            }
+                        },
+                        "description": "List customer associations blocking allowance plan archival."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanAuditInvalid"
+                                }
+                            }
+                        },
+                        "description": "The path, cursor, or page size is invalid."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The plan or accessible environment was not found."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanConflict"
+                                }
+                            }
+                        },
+                        "description": "The environment is inactive."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance plan view could not be loaded."
+                    }
+                },
+                "security": [
+                    {
+                        "localCookieSession": []
+                    },
+                    {
+                        "productionCookieSession": []
+                    }
+                ],
+                "summary": "List customer associations blocking allowance plan archival.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            }
+        },
+        "/v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/revisions": {
+            "get": {
+                "description": "Each revision records its settings, publication time and actor. History remains readable by key after archival. Reusing an earlier configuration uses the normal update operation to publish a new revision.",
+                "parameters": [
+                    {
+                        "description": "The immutable project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sandbox or Live.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The durable lowercase allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The next cursor returned by this view.",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Page size.",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 20,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.AllowancePlanRevisionPage"
+                                }
+                            }
+                        },
+                        "description": "List immutable allowance plan revisions from newest to oldest."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanAuditInvalid"
+                                }
+                            }
+                        },
+                        "description": "The path, cursor, or page size is invalid."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The plan or accessible environment was not found."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanConflict"
+                                }
+                            }
+                        },
+                        "description": "The environment is inactive."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "The allowance plan view could not be loaded."
+                    }
+                },
+                "security": [
+                    {
+                        "localCookieSession": []
+                    },
+                    {
+                        "productionCookieSession": []
+                    }
+                ],
+                "summary": "List immutable allowance plan revisions from newest to oldest.",
                 "tags": [
                     "Allowance plans"
                 ]

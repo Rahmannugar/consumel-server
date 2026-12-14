@@ -122,6 +122,12 @@ func TestAllowancePlanReviewArchiveAndEnvironmentIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := plan.Key
+	if _, err = plans.ListRevisions(t.Context(), f.liveID, key, 0, 20); !errors.Is(err, consumptionmodels.ErrAllowancePlanNotFound) {
+		t.Fatalf("cross-environment revision history=%v", err)
+	}
+	if _, err = plans.ListAssignments(t.Context(), f.liveID, key, uuid.Nil, 20); !errors.Is(err, consumptionmodels.ErrAllowancePlanNotFound) {
+		t.Fatalf("cross-environment assignments=%v", err)
+	}
 	anchor := time.Now().UTC().Truncate(time.Minute)
 	if _, err = allowances.Assign(t.Context(), f.liveID, f.customerID, f.meterKey, source, consumptionmodels.AllowanceSourceRequest{PlanKey: &key, StartsAt: anchor}); !errors.Is(err, consumptionmodels.ErrAllowancePlanNotFound) {
 		t.Fatalf("cross-environment assignment=%v", err)
@@ -136,6 +142,11 @@ func TestAllowancePlanReviewArchiveAndEnvironmentIsolation(t *testing.T) {
 	if err = plans.Archive(t.Context(), f.sandboxID, key, plan.Version); !errors.Is(err, consumptionmodels.ErrAllowancePlanInUse) {
 		t.Fatalf("archive assigned plan=%v", err)
 	}
+	current := reviewPlanAssignment(t, plans, f, key)
+	if !current.Retained || !current.Current || current.Pending || current.PendingEffectiveAt != nil {
+		t.Fatalf("current inheritance=%#v", current)
+	}
+
 	// A customer override must remain restorable to its selected plan, so the
 	// former binding still protects the plan from archival.
 	policy, err = allowances.Save(t.Context(), f.sandboxID, f.customerID, f.meterKey, source, consumptionmodels.AllowanceRequest{StartsAt: anchor, Quantity: 250, Enabled: true, Version: policy.Version, IntervalUnit: "month", IntervalCount: 1})
@@ -144,6 +155,26 @@ func TestAllowancePlanReviewArchiveAndEnvironmentIsolation(t *testing.T) {
 	}
 	if err = plans.Archive(t.Context(), f.sandboxID, key, plan.Version); !errors.Is(err, consumptionmodels.ErrAllowancePlanInUse) {
 		t.Fatalf("archive overridden selected plan=%v", err)
+	}
+	// Make the override effective and schedule restoration at the next renewal.
+	if _, err = pool.Exec(t.Context(), "UPDATE allowance_revisions SET effective_at=$2 WHERE allowance_id=$1 AND version=$3", policy.ID, anchor, policy.Version); err != nil {
+		t.Fatal(err)
+	}
+	retained := reviewPlanAssignment(t, plans, f, key)
+	if !retained.Retained || retained.Current || retained.Pending {
+		t.Fatalf("override retained association=%#v", retained)
+	}
+	policy, err = allowances.Assign(t.Context(), f.sandboxID, f.customerID, f.meterKey, source, consumptionmodels.AllowanceSourceRequest{PlanKey: &key, StartsAt: anchor, Version: policy.Version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := reviewPlanAssignment(t, plans, f, key)
+	if !pending.Retained || pending.Current || !pending.Pending || pending.PendingEffectiveAt == nil || !pending.PendingEffectiveAt.After(anchor) {
+		t.Fatalf("pending inheritance=%#v", pending)
+	}
+	policy, err = allowances.Save(t.Context(), f.sandboxID, f.customerID, f.meterKey, source, consumptionmodels.AllowanceRequest{StartsAt: anchor, Quantity: 250, Enabled: true, Version: policy.Version, IntervalUnit: "month", IntervalCount: 1})
+	if err != nil {
+		t.Fatal(err)
 	}
 	policy, err = allowances.Assign(t.Context(), f.sandboxID, f.customerID, f.meterKey, source, consumptionmodels.AllowanceSourceRequest{StartsAt: anchor, Version: policy.Version})
 	if err != nil {
@@ -155,6 +186,10 @@ func TestAllowancePlanReviewArchiveAndEnvironmentIsolation(t *testing.T) {
 	}
 	if err = allowances.Renew(t.Context(), reviewAllowanceBalanceID(t, pool, policy.ID)); err != nil {
 		t.Fatal(err)
+	}
+	assignments, err := plans.ListAssignments(t.Context(), f.sandboxID, key, uuid.Nil, 20)
+	if err != nil || assignments.Assignments == nil || len(assignments.Assignments) != 0 || assignments.NextCursor != nil {
+		t.Fatalf("historical association was included: %#v, %v", assignments, err)
 	}
 	if err = plans.Archive(t.Context(), f.sandboxID, key, plan.Version); err != nil {
 		t.Fatalf("archive detached historical plan: %v", err)
@@ -168,6 +203,23 @@ func TestAllowancePlanReviewArchiveAndEnvironmentIsolation(t *testing.T) {
 	if _, err = plans.Get(t.Context(), f.sandboxID, key); !errors.Is(err, consumptionmodels.ErrAllowancePlanNotFound) {
 		t.Fatalf("archived plan remained visible: %v", err)
 	}
+	latest, err := plans.ListRevisions(t.Context(), f.sandboxID, key, 0, 1)
+	if err != nil || len(latest.Revisions) != 1 || latest.Revisions[0].Version != 2 || latest.Revisions[0].Quantity != 150 || latest.Revisions[0].SourceID != source.ActorID || latest.NextCursor == nil || *latest.NextCursor != "2" {
+		t.Fatalf("archived revision head=%#v, %v", latest, err)
+	}
+	oldest, err := plans.ListRevisions(t.Context(), f.sandboxID, key, 2, 1)
+	if err != nil || len(oldest.Revisions) != 1 || oldest.Revisions[0].Version != 1 || oldest.Revisions[0].Quantity != 100 || oldest.NextCursor != nil {
+		t.Fatalf("archived revision tail=%#v, %v", oldest, err)
+	}
+}
+
+func reviewPlanAssignment(t *testing.T, plans *consumptionrepositories.AllowancePlanRepository, f balanceFixture, key string) consumptionmodels.AllowancePlanAssignment {
+	t.Helper()
+	page, err := plans.ListAssignments(t.Context(), f.sandboxID, key, uuid.Nil, 1)
+	if err != nil || len(page.Assignments) != 1 || page.Assignments[0].CustomerID != f.customerID || page.NextCursor != nil {
+		t.Fatalf("plan assignments=%#v, %v", page, err)
+	}
+	return page.Assignments[0]
 }
 
 func TestAllowancePlanReviewWaitingEditorDoesNotBackdateRevision(t *testing.T) {

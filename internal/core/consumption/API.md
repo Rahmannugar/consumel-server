@@ -9,6 +9,12 @@ Creates a reusable allowance plan for one active meter in the authenticated envi
 ### GET /v1/allowance-plans/{planKey}
 Returns one active reusable allowance plan and its latest version.
 
+### GET /v1/allowance-plans/{planKey}/assignments
+List customer associations blocking allowance plan archival.
+
+### GET /v1/allowance-plans/{planKey}/revisions
+List immutable allowance plan revisions from newest to oldest.
+
 ### PUT /v1/allowance-plans/{planKey}
 Publishes version-checked allowance quantities, rollover, enabled state, or name changes for following customer renewals.
 
@@ -61,6 +67,12 @@ Creates a reusable allowance plan for one active meter in the authenticated envi
 
 ### GET /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}
 Returns one active reusable allowance plan and its latest version.
+
+### GET /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/assignments
+List customer associations blocking allowance plan archival.
+
+### GET /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/revisions
+List immutable allowance plan revisions from newest to oldest.
 
 ### PUT /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}
 Publishes version-checked allowance quantities, rollover, enabled state, or name changes for following customer renewals.

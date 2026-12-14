@@ -19,6 +19,8 @@ type AllowancePlanService interface {
 	Update(context.Context, uuid.UUID, string, models.BalanceMutationSource, models.AllowancePlanUpdateRequest) (models.AllowancePlan, error)
 	Get(context.Context, uuid.UUID, string) (models.AllowancePlan, error)
 	List(context.Context, uuid.UUID, string, *models.OperationListCursor, int) (models.AllowancePlans, error)
+	ListAssignments(context.Context, uuid.UUID, string, uuid.UUID, int) (models.AllowancePlanAssignments, error)
+	ListRevisions(context.Context, uuid.UUID, string, int64, int) (models.AllowancePlanRevisionPage, error)
 	Archive(context.Context, uuid.UUID, string, int64) error
 }
 type AllowancePlanHandler struct {
@@ -33,6 +35,8 @@ func RegisterAllowancePlanRoutes(router gin.IRouter, keys auth.APIKeyAuthenticat
 	for _, g := range []*gin.RouterGroup{public, dashboard} {
 		g.GET("", allowancePlanPathParameters(), balanceTelemetry("allowance_plans.list", "allowance_plans.listed", "Allowance plans loaded"), gin.WrapF(h.List))
 		g.POST("", allowancePlanPathParameters(), balanceTelemetry("allowance_plans.create", "allowance_plans.created", "Allowance plan created"), gin.WrapF(h.Create))
+		g.GET("/:planKey/assignments", allowancePlanPathParameters(), balanceTelemetry("allowance_plans.assignments.list", "allowance_plans.assignments.listed", "Allowance plan assignments loaded"), gin.WrapF(h.ListAssignments))
+		g.GET("/:planKey/revisions", allowancePlanPathParameters(), balanceTelemetry("allowance_plans.revisions.list", "allowance_plans.revisions.listed", "Allowance plan revisions loaded"), gin.WrapF(h.ListRevisions))
 		g.GET("/:planKey", allowancePlanPathParameters(), balanceTelemetry("allowance_plans.get", "allowance_plans.loaded", "Allowance plan loaded"), gin.WrapF(h.Get))
 		g.PUT("/:planKey", allowancePlanPathParameters(), balanceTelemetry("allowance_plans.update", "allowance_plans.updated", "Allowance plan updated"), gin.WrapF(h.Update))
 		g.DELETE("/:planKey", allowancePlanPathParameters(), balanceTelemetry("allowance_plans.archive", "allowance_plans.archived", "Allowance plan archived"), gin.WrapF(h.Archive))
@@ -113,7 +117,7 @@ func (h *AllowancePlanHandler) Archive(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
-func (h *AllowancePlanHandler) respond(w http.ResponseWriter, r *http.Request, out models.AllowancePlan, err error) {
+func (h *AllowancePlanHandler) respond(w http.ResponseWriter, r *http.Request, out any, err error) {
 	switch {
 	case errors.Is(err, models.ErrAllowancePlanNotFound):
 		_ = httpresponse.WriteError(w, 404, "allowance_plan_not_found", "Choose an active allowance plan in this environment.")
@@ -130,4 +134,60 @@ func (h *AllowancePlanHandler) respond(w http.ResponseWriter, r *http.Request, o
 			h.boundary.logResponseFailure(r, err)
 		}
 	}
+}
+
+func (h *AllowancePlanHandler) ListAssignments(w http.ResponseWriter, r *http.Request) {
+	env, _, ok := h.boundary.mutationContext(w, r)
+	if !ok {
+		return
+	}
+	limit, ok := planAuditPageSize(w, r)
+	if !ok {
+		return
+	}
+	var after uuid.UUID
+	if raw := r.URL.Query().Get("cursor"); raw != "" {
+		var err error
+		after, err = uuid.Parse(raw)
+		if err != nil || after == uuid.Nil {
+			writeInvalidPlanAuditCursor(w)
+			return
+		}
+	}
+	out, err := h.service.ListAssignments(r.Context(), env, r.PathValue("planKey"), after, limit)
+	h.respond(w, r, out, err)
+}
+
+func (h *AllowancePlanHandler) ListRevisions(w http.ResponseWriter, r *http.Request) {
+	env, _, ok := h.boundary.mutationContext(w, r)
+	if !ok {
+		return
+	}
+	limit, ok := planAuditPageSize(w, r)
+	if !ok {
+		return
+	}
+	var before int64
+	if raw := r.URL.Query().Get("cursor"); raw != "" {
+		var err error
+		before, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || before < 1 {
+			writeInvalidPlanAuditCursor(w)
+			return
+		}
+	}
+	out, err := h.service.ListRevisions(r.Context(), env, r.PathValue("planKey"), before, limit)
+	h.respond(w, r, out, err)
+}
+
+func planAuditPageSize(w http.ResponseWriter, r *http.Request) (int, bool) {
+	limit, err := balanceDetailListLimit(r.URL.Query().Get("limit"))
+	if err != nil {
+		_ = httpresponse.WriteError(w, http.StatusBadRequest, "invalid_limit", "Choose an allowance plan page size between 1 and 100.")
+	}
+	return limit, err == nil
+}
+
+func writeInvalidPlanAuditCursor(w http.ResponseWriter) {
+	_ = httpresponse.WriteError(w, http.StatusBadRequest, "invalid_cursor", "Use the next cursor returned for this allowance plan view.")
 }

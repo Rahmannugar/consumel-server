@@ -12,6 +12,22 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const allowancePlanAuditID = `-- name: AllowancePlanAuditID :one
+SELECT id FROM allowance_plans WHERE project_environment_id = $1 AND plan_key = $2
+`
+
+type AllowancePlanAuditIDParams struct {
+	ProjectEnvironmentID uuid.UUID
+	PlanKey              string
+}
+
+func (q *Queries) AllowancePlanAuditID(ctx context.Context, arg AllowancePlanAuditIDParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, allowancePlanAuditID, arg.ProjectEnvironmentID, arg.PlanKey)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const allowancePlanByKey = `-- name: AllowancePlanByKey :one
 SELECT p.id, p.project_environment_id, p.meter_id, p.plan_key, p.name, p.interval_unit, p.interval_count, p.version, p.created_at, p.updated_at, p.archived_at,m.meter_key,r.quantity,r.rollover_cap,r.enabled
 FROM allowance_plans p JOIN meters m ON m.id=p.meter_id
@@ -80,20 +96,6 @@ func (q *Queries) AllowancePlanHistoryIdentity(ctx context.Context, id uuid.UUID
 	var i AllowancePlanHistoryIdentityRow
 	err := row.Scan(&i.PlanKey, &i.Name)
 	return i, err
-}
-
-const allowancePlanInUse = `-- name: AllowancePlanInUse :one
-SELECT (EXISTS(SELECT 1 FROM recurring_allowances a WHERE a.assigned_plan_id=$1)
- OR EXISTS(SELECT 1 FROM allowance_revisions r WHERE r.plan_id=$1
- AND (r.version=(SELECT r2.version FROM allowance_revisions r2 WHERE r2.allowance_id=r.allowance_id AND r2.effective_at<=clock_timestamp() ORDER BY r2.effective_at DESC,r2.version DESC LIMIT 1)
- OR r.version=(SELECT r2.version FROM allowance_revisions r2 WHERE r2.allowance_id=r.allowance_id AND r2.effective_at>clock_timestamp() ORDER BY r2.effective_at,r2.version DESC LIMIT 1))))::boolean AS in_use
-`
-
-func (q *Queries) AllowancePlanInUse(ctx context.Context, assignedPlanID pgtype.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, allowancePlanInUse, assignedPlanID)
-	var in_use bool
-	err := row.Scan(&in_use)
-	return in_use, err
 }
 
 const allowancePlanMeter = `-- name: AllowancePlanMeter :one
@@ -302,6 +304,135 @@ func (q *Queries) InsertAllowancePlanRevision(ctx context.Context, arg InsertAll
 		arg.CreatedAt,
 	)
 	return err
+}
+
+const listAllowancePlanAssignments = `-- name: ListAllowancePlanAssignments :many
+WITH candidates AS (
+    SELECT a.id FROM recurring_allowances a
+    WHERE a.assigned_plan_id = $1 AND a.id > $3
+    UNION
+    SELECT r.allowance_id FROM allowance_revisions r
+    WHERE r.plan_id = $1 AND r.allowance_id > $3
+)
+SELECT a.id AS allowance_id, c.customer_id, c.name AS customer_name,
+       COALESCE(a.assigned_plan_id = p.id, false)::boolean AS retained,
+       COALESCE(current_source.plan_id = p.id, false)::boolean AS current,
+       COALESCE(pending_source.plan_id = p.id, false)::boolean AS pending,
+       CASE WHEN pending_source.plan_id = p.id THEN pending_source.effective_at END::timestamptz AS pending_effective_at
+FROM candidates
+JOIN recurring_allowances a ON a.id = candidates.id
+JOIN allowance_plans p ON p.id = $1
+JOIN balances b ON b.id = a.balance_id AND b.project_environment_id = p.project_environment_id AND b.meter_id = p.meter_id
+JOIN customers c ON c.id = b.customer_id AND c.project_environment_id = b.project_environment_id
+LEFT JOIN LATERAL (
+    SELECT r.plan_id FROM allowance_revisions r
+    WHERE r.allowance_id = a.id AND r.effective_at <= statement_timestamp()
+    ORDER BY r.effective_at DESC, r.version DESC LIMIT 1
+) current_source ON true
+LEFT JOIN LATERAL (
+    SELECT r.plan_id, r.effective_at FROM allowance_revisions r
+    WHERE r.allowance_id = a.id AND r.effective_at > statement_timestamp()
+    ORDER BY r.effective_at, r.version DESC LIMIT 1
+) pending_source ON true
+WHERE a.assigned_plan_id = p.id OR current_source.plan_id = p.id OR pending_source.plan_id = p.id
+ORDER BY a.id LIMIT $2
+`
+
+type ListAllowancePlanAssignmentsParams struct {
+	PlanID   uuid.UUID
+	PageSize int32
+	AfterID  uuid.UUID
+}
+
+type ListAllowancePlanAssignmentsRow struct {
+	AllowanceID        uuid.UUID
+	CustomerID         string
+	CustomerName       *string
+	Retained           bool
+	Current            bool
+	Pending            bool
+	PendingEffectiveAt pgtype.Timestamptz
+}
+
+func (q *Queries) ListAllowancePlanAssignments(ctx context.Context, arg ListAllowancePlanAssignmentsParams) ([]ListAllowancePlanAssignmentsRow, error) {
+	rows, err := q.db.Query(ctx, listAllowancePlanAssignments, arg.PlanID, arg.PageSize, arg.AfterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllowancePlanAssignmentsRow
+	for rows.Next() {
+		var i ListAllowancePlanAssignmentsRow
+		if err := rows.Scan(
+			&i.AllowanceID,
+			&i.CustomerID,
+			&i.CustomerName,
+			&i.Retained,
+			&i.Current,
+			&i.Pending,
+			&i.PendingEffectiveAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAllowancePlanRevisions = `-- name: ListAllowancePlanRevisions :many
+SELECT version, name, quantity, rollover_cap, enabled, source_type, source_id, created_at
+FROM allowance_plan_revisions
+WHERE plan_id = $1 AND ($2::bigint IS NULL OR version < $2)
+ORDER BY version DESC LIMIT $3
+`
+
+type ListAllowancePlanRevisionsParams struct {
+	PlanID        uuid.UUID
+	BeforeVersion *int64
+	PageSize      int32
+}
+
+type ListAllowancePlanRevisionsRow struct {
+	Version     int64
+	Name        string
+	Quantity    int64
+	RolloverCap int64
+	Enabled     bool
+	SourceType  string
+	SourceID    uuid.UUID
+	CreatedAt   pgtype.Timestamptz
+}
+
+func (q *Queries) ListAllowancePlanRevisions(ctx context.Context, arg ListAllowancePlanRevisionsParams) ([]ListAllowancePlanRevisionsRow, error) {
+	rows, err := q.db.Query(ctx, listAllowancePlanRevisions, arg.PlanID, arg.BeforeVersion, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllowancePlanRevisionsRow
+	for rows.Next() {
+		var i ListAllowancePlanRevisionsRow
+		if err := rows.Scan(
+			&i.Version,
+			&i.Name,
+			&i.Quantity,
+			&i.RolloverCap,
+			&i.Enabled,
+			&i.SourceType,
+			&i.SourceID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAllowancePlans = `-- name: ListAllowancePlans :many
