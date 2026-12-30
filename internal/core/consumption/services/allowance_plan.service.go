@@ -2,12 +2,16 @@ package services
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	models "github.com/Rahmannugar/consumel-server/internal/core/consumption/models"
 	"github.com/google/uuid"
 )
 
 type AllowancePlanRepository interface {
+	SegmentRepository
+	AssignIfAbsent(context.Context, uuid.UUID, string, models.BalanceMutationSource, models.AllowancePlan, time.Time) (string, error)
 	Create(context.Context, uuid.UUID, models.BalanceMutationSource, models.AllowancePlanCreateRequest) (models.AllowancePlan, error)
 	Update(context.Context, uuid.UUID, string, models.BalanceMutationSource, models.AllowancePlanUpdateRequest) (models.AllowancePlan, error)
 	Get(context.Context, uuid.UUID, string) (models.AllowancePlan, error)
@@ -71,4 +75,42 @@ func allowancePlanPageSize(limit int) int {
 		return DefaultBalanceDetailPageSize
 	}
 	return min(limit, MaximumBalanceDetailPageSize)
+}
+
+// Validate the entire selection before writing. Each customer commits separately
+// so a retry need only revisit unresolved entries, in the original input order.
+func (s *AllowancePlanService) AssignBatch(ctx context.Context, env uuid.UUID, key string, source models.BalanceMutationSource, input models.AllowanceBatchRequest) (models.AllowanceBatchResult, error) {
+	input, err := input.Validate(key)
+	if err != nil || !validAllowanceSource(source) {
+		return models.AllowanceBatchResult{}, models.ErrAllowancePlanInvalid
+	}
+	plan, err := s.repository.Get(ctx, env, key)
+	if err != nil {
+		return models.AllowanceBatchResult{}, err
+	}
+	if plan.Version != input.Version {
+		return models.AllowanceBatchResult{}, models.ErrAllowancePlanConflict
+	}
+	schedule := models.AllowanceSchedule{Unit: plan.IntervalUnit, Count: plan.IntervalCount, Anchor: input.StartsAt}
+	if _, _, _, err = schedule.Period(input.StartsAt); err != nil {
+		return models.AllowanceBatchResult{}, models.ErrAllowancePlanInvalid
+	}
+
+	result := models.AllowanceBatchResult{Results: make([]models.AllowanceBatchItem, len(input.CustomerIDs))}
+	for i, customer := range input.CustomerIDs {
+		if err := ctx.Err(); err != nil {
+			return models.AllowanceBatchResult{}, err
+		}
+		status, err := s.repository.AssignIfAbsent(ctx, env, customer, source, plan, input.StartsAt)
+		switch {
+		case errors.Is(err, models.ErrBalanceSubjectNotFound):
+			status = "not_found"
+		case errors.Is(err, models.ErrAllowancePlanNotFound), errors.Is(err, models.ErrAllowancePlanConflict), errors.Is(err, models.ErrAllowanceConflict), errors.Is(err, models.ErrBalanceOverflow):
+			status = "conflict"
+		case err != nil:
+			status = "retryable"
+		}
+		result.Results[i] = models.AllowanceBatchItem{CustomerID: customer, Status: status}
+	}
+	return result, nil
 }

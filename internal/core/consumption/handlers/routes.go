@@ -292,10 +292,14 @@ func (handler *Handler) logResponseFailure(request *http.Request, err error) {
 }
 
 func decodeBalanceRequest(response http.ResponseWriter, request *http.Request, destination any) bool {
-	decoder := json.NewDecoder(http.MaxBytesReader(response, request.Body, maximumBalanceRequestBytes))
+	return decodeBoundedRequest(response, request, destination, maximumBalanceRequestBytes, "Send one valid balance JSON object.")
+}
+
+func decodeBoundedRequest(response http.ResponseWriter, request *http.Request, destination any, limit int64, message string) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(response, request.Body, limit))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(destination); err != nil {
-		_ = httpresponse.WriteError(response, http.StatusBadRequest, "invalid_request", "Send one valid balance JSON object.")
+		_ = httpresponse.WriteError(response, http.StatusBadRequest, "invalid_request", message)
 		return false
 	}
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {

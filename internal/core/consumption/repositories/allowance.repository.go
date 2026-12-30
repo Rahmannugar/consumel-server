@@ -39,6 +39,17 @@ func (r *AllowanceRepository) save(ctx context.Context, env uuid.UUID, customer,
 		return consumptionmodels.Allowance{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	result, err := saveAllowanceInTx(ctx, tx, env, customer, meter, source, input, assignment, 0, false)
+	if err != nil {
+		return consumptionmodels.Allowance{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return consumptionmodels.Allowance{}, err
+	}
+	return result, nil
+}
+
+func saveAllowanceInTx(ctx context.Context, tx pgx.Tx, env uuid.UUID, customer, meter string, source consumptionmodels.BalanceMutationSource, input consumptionmodels.AllowanceRequest, assignment *consumptionmodels.AllowanceSourceRequest, expectedPlanVersion int64, stopAtRenewal bool) (consumptionmodels.Allowance, error) {
 	q := consumptiondb.New(tx)
 	subject, err := balanceSubject(ctx, q, env, customer, meter)
 	if err != nil {
@@ -57,8 +68,12 @@ func (r *AllowanceRepository) save(ctx context.Context, env uuid.UUID, customer,
 	}
 	// Every allowance writer takes the same balance lock as Consume. Reconcile
 	// the old period before scheduling a revision, retaining its original result.
-	if err = reconcileAllowance(ctx, tx, q, balance.ID); err != nil {
-		return consumptionmodels.Allowance{}, err
+	// A batch can only create a policy. Leave every existing policy untouched,
+	// including overdue grants and overrides awaiting their next boundary.
+	if expectedPlanVersion == 0 {
+		if err = reconcileAllowance(ctx, tx, q, balance.ID); err != nil {
+			return consumptionmodels.Allowance{}, err
+		}
 	}
 	policy, err := q.AllowanceByBalance(ctx, balance.ID)
 	var planID pgtype.UUID
@@ -85,6 +100,14 @@ func (r *AllowanceRepository) save(ctx context.Context, env uuid.UUID, customer,
 			}
 			if locked.ArchivedAt.Valid || locked.ProjectEnvironmentID != env || locked.MeterID != subject.MeterID {
 				return consumptionmodels.Allowance{}, consumptionmodels.ErrAllowancePlanNotFound
+			}
+			if expectedPlanVersion > 0 {
+				if locked.Version != expectedPlanVersion {
+					return consumptionmodels.Allowance{}, consumptionmodels.ErrAllowancePlanConflict
+				}
+				if err == nil {
+					return consumptionmodels.Allowance{}, existingAssignment(ctx, q, policy, locked.ID)
+				}
 			}
 			// Reload after the shared lock so a waiting assignment cannot snapshot a
 			// revision that a preceding editor has already replaced.
@@ -114,7 +137,7 @@ func (r *AllowanceRepository) save(ctx context.Context, env uuid.UUID, customer,
 			}
 			input.Quantity = copy.Quantity
 			input.RolloverCap = copy.RolloverCap
-			input.Enabled = copy.Enabled
+			input.Enabled = copy.Enabled && !stopAtRenewal
 			input.IntervalUnit = copy.IntervalUnit
 			input.IntervalCount = copy.IntervalCount
 			sourceKind = "direct"
@@ -185,14 +208,10 @@ func (r *AllowanceRepository) save(ctx context.Context, env uuid.UUID, customer,
 	if err = reconcileAllowance(ctx, tx, q, balance.ID); err != nil {
 		return consumptionmodels.Allowance{}, err
 	}
-	result, err := allowanceView(ctx, q, balance.ID)
-	if err != nil {
-		return consumptionmodels.Allowance{}, err
+	if expectedPlanVersion > 0 {
+		return consumptionmodels.Allowance{ID: policy.ID}, nil
 	}
-	if err = tx.Commit(ctx); err != nil {
-		return consumptionmodels.Allowance{}, err
-	}
-	return result, nil
+	return allowanceView(ctx, q, balance.ID)
 }
 func (r *AllowanceRepository) Get(ctx context.Context, env uuid.UUID, customer, meter string) (consumptionmodels.Allowance, error) {
 	tx, err := r.pool.Begin(ctx)
@@ -269,6 +288,10 @@ func allowanceRevision(r consumptiondb.AllowanceRevision) *consumptionmodels.All
 // schedule advancement and outbox publication state commit together. No network
 // call or worker availability is needed to make the next allowance spendable.
 func reconcileAllowance(ctx context.Context, tx pgx.Tx, q *consumptiondb.Queries, balanceID uuid.UUID) error {
+	return reconcileAllowanceClaim(ctx, tx, q, balanceID, pgtype.UUID{})
+}
+
+func reconcileAllowanceClaim(ctx context.Context, tx pgx.Tx, q *consumptiondb.Queries, balanceID uuid.UUID, claim pgtype.UUID) error {
 	if _, err := q.CaptureEntitlementTime(ctx); err != nil {
 		return err
 	}
@@ -285,6 +308,9 @@ func reconcileAllowance(ctx context.Context, tx pgx.Tx, q *consumptiondb.Queries
 	}
 	if p.NextPeriodAt.Time.After(at.Time) {
 		return nil
+	}
+	if claim.Valid && p.RenewalClaimID != claim {
+		return consumptionmodels.ErrRenewalClaimLost
 	}
 	timeline, err := loadAllowanceTimeline(ctx, q, p.ID)
 	if err != nil {
@@ -323,8 +349,14 @@ func reconcileAllowance(ctx context.Context, tx pgx.Tx, q *consumptiondb.Queries
 	if err = q.InsertAllowancePeriod(ctx, consumptiondb.InsertAllowancePeriodParams{AllowanceID: p.ID, PeriodStart: timestamp(&start), PeriodEnd: timestamp(&end), Revision: revision.Version, Quantity: quantity, CarriedQuantity: carry, SkippedPeriods: skipped, GrantID: grantID, PlanID: revision.PlanID, PlanVersion: issue.resolved.planVersion}); err != nil {
 		return err
 	}
-	if err = q.AdvanceAllowance(ctx, consumptiondb.AdvanceAllowanceParams{ID: p.ID, NextPeriodAt: timestamp(&end)}); err != nil {
+	// A takeover during issuance must roll back the grant and period too.
+	// Synchronous callers own the balance lock and may supersede a worker.
+	updated, err := q.AdvanceAllowance(ctx, consumptiondb.AdvanceAllowanceParams{ID: p.ID, NextPeriodAt: timestamp(&end), ClaimID: claim})
+	if err != nil {
 		return err
+	}
+	if updated == 0 {
+		return consumptionmodels.ErrRenewalClaimLost
 	}
 	if _, err = q.RefreshBalanceProjection(ctx, balanceID); err != nil {
 		return err
@@ -347,39 +379,6 @@ func reconcileAllowance(ctx context.Context, tx pgx.Tx, q *consumptiondb.Queries
 	}
 	return events.Insert(ctx, tx, events.Event{ID: id, Type: "allowance.period.recorded.v1", AggregateType: "recurring_allowance", AggregateID: p.ID, Payload: payload, OccurredAt: at.Time})
 }
-func (r *AllowanceRepository) Renew(ctx context.Context, balanceID uuid.UUID) error {
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	q := consumptiondb.New(tx)
-	if _, err = q.ActiveAllowanceBalanceForUpdate(ctx, balanceID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		return err
-	}
-	if err = reconcileAllowance(ctx, tx, q, balanceID); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
-}
-func (r *AllowanceRepository) Due(ctx context.Context, limit int) ([]consumptionmodels.AllowanceWork, error) {
-	rows, err := consumptiondb.New(r.pool).DueAllowanceBalances(ctx, int32(limit))
-	if err != nil {
-		return nil, err
-	}
-	result := make([]consumptionmodels.AllowanceWork, 0, len(rows))
-	for _, row := range rows {
-		result = append(result, consumptionmodels.AllowanceWork{BalanceID: row.BalanceID, Attempt: int(row.RetryAttempts) + 1})
-	}
-	return result, nil
-}
-func (r *AllowanceRepository) RetryLater(ctx context.Context, id uuid.UUID) error {
-	return consumptiondb.New(r.pool).DelayAllowanceRetry(ctx, id)
-}
-
 func (r *BalanceRepository) reconcileCustomerAllowances(ctx context.Context, env uuid.UUID, customer string) error {
 	ids, err := consumptiondb.New(r.pool).CustomerAllowanceBalances(ctx, consumptiondb.CustomerAllowanceBalancesParams{ProjectEnvironmentID: env, CustomerID: customer})
 	if err != nil {

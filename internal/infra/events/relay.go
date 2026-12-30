@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"go.opentelemetry.io/otel"
@@ -19,7 +19,9 @@ import (
 )
 
 const (
-	defaultRelayBatchSize = 100
+	maximumRelayBatchSize = 100
+	publishBatchTimeout   = time.Minute
+	leaseQueryTimeout     = 5 * time.Second
 	defaultPollInterval   = 5 * time.Second
 	defaultPublishLease   = 30 * time.Second
 	streamMaximumLength   = 50_000
@@ -37,7 +39,6 @@ type Relay struct {
 	pollInterval time.Duration
 	publishLease time.Duration
 	batchSize    int
-	concurrency  int
 }
 
 func NewRelay(
@@ -52,7 +53,7 @@ func NewRelay(
 	return &Relay{
 		pool: pool, redis: redisClient, logger: logger,
 		pollInterval: defaultPollInterval, publishLease: defaultPublishLease,
-		batchSize: defaultRelayBatchSize, concurrency: concurrency,
+		batchSize: min(maximumRelayBatchSize, concurrency),
 	}, nil
 }
 
@@ -159,73 +160,98 @@ func (relay *Relay) drain(ctx context.Context) {
 }
 
 func (relay *Relay) publishBatch(ctx context.Context) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, publishBatchTimeout)
+	defer cancel()
 	claimID := uuid.New()
-	events, err := relay.claimBatch(ctx, claimID)
+	claimCtx, stop := context.WithTimeout(ctx, leaseQueryTimeout)
+	events, err := relay.claimBatch(claimCtx, claimID)
+	stop()
 	if err != nil || len(events) == 0 {
 		return 0, err
 	}
 
-	outcomes := make([]publishOutcome, len(events))
-	var publications errgroup.Group
-	publications.SetLimit(relay.concurrency)
+	// One claim covers at most one wave of publications. A single heartbeat
+	// renews that wave and cancels Redis work if ownership is uncertain.
+	ids := make([]uuid.UUID, len(events))
+	failures := make([]string, len(events))
 	for index, event := range events {
-		publications.Go(func() error {
-			outcomes[index] = relay.publishEvent(ctx, event)
-			return nil
-		})
+		ids[index] = event.ID
 	}
-	_ = publications.Wait()
+	group, publishCtx := errgroup.WithContext(ctx)
+	done := make(chan struct{})
+	group.Go(func() error { return relay.heartbeat(publishCtx, done, claimID, ids) })
+	group.Go(func() error {
+		defer close(done)
+		var publications sync.WaitGroup
+		for index, event := range events {
+			publications.Go(func() {
+				if err := relay.publishEvent(publishCtx, event); err != nil {
+					message := err.Error()
+					failures[index] = message[:min(len(message), maximumPublishError)]
+				}
+			})
+		}
+		publications.Wait()
+		return nil
+	})
+	if err := group.Wait(); err != nil {
+		return 0, err
+	}
 
+	// Stop renewing before releasing any claims. Check both ownership and
+	// age at the write, including when a paused process resumes before takeover.
+	checkpoint, cancelCheckpoint := context.WithTimeout(ctx, leaseQueryTimeout)
+	defer cancelCheckpoint()
+	tag, err := relay.pool.Exec(checkpoint, `UPDATE outbox_events AS e SET
+		published_at = CASE WHEN result.failure = '' THEN clock_timestamp() END,
+		publish_attempts = publish_attempts + 1,
+		last_publish_error = NULLIF(result.failure, ''),
+		publish_claim_id = NULL, publish_claimed_at = NULL
+		FROM unnest($1::uuid[], $2::text[]) AS result(id, failure)
+		WHERE e.id = result.id AND publish_claim_id = $3 AND published_at IS NULL
+			AND publish_claimed_at > clock_timestamp() - $4::interval`,
+		ids, failures, claimID, relay.publishLease.String())
+	if err != nil {
+		return 0, fmt.Errorf("checkpoint outbox publications: %w", err)
+	}
+	if tag.RowsAffected() != int64(len(ids)) {
+		return 0, fmt.Errorf("outbox claim %s lost before checkpoint", claimID)
+	}
 	published := 0
-	for _, outcome := range outcomes {
-		if outcome.err == nil {
+	for _, failure := range failures {
+		if failure == "" {
 			published++
 		}
-	}
-
-	// Redis publication happens outside database transactions. This short
-	// checkpoint transaction releases successful claims and makes failures
-	// immediately claimable; an expired claim recovers a crashed relay.
-	tx, err := relay.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return 0, fmt.Errorf("begin outbox checkpoint transaction: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	for _, outcome := range outcomes {
-		if outcome.err != nil {
-			message := outcome.err.Error()
-			if len(message) > maximumPublishError {
-				message = message[:maximumPublishError]
-			}
-			if _, updateErr := tx.Exec(ctx, `UPDATE outbox_events SET
-				publish_attempts = publish_attempts + 1, last_publish_error = $3,
-				publish_claim_id = NULL, publish_claimed_at = NULL
-				WHERE id = $1 AND publish_claim_id = $2 AND published_at IS NULL`,
-				outcome.event.ID, claimID, message); updateErr != nil {
-				return published, fmt.Errorf("record outbox publication failure: %w", updateErr)
-			}
-			continue
-		}
-		if _, err := tx.Exec(ctx, `UPDATE outbox_events SET
-			published_at = now(), publish_attempts = publish_attempts + 1,
-			last_publish_error = NULL, publish_claim_id = NULL, publish_claimed_at = NULL
-			WHERE id = $1 AND publish_claim_id = $2 AND published_at IS NULL`,
-			outcome.event.ID, claimID); err != nil {
-			return published, fmt.Errorf("mark outbox event published: %w", err)
-		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return published, fmt.Errorf("commit outbox checkpoint transaction: %w", err)
 	}
 	return published, nil
 }
 
-type publishOutcome struct {
-	event Event
-	err   error
+func (relay *Relay) heartbeat(ctx context.Context, done <-chan struct{}, claimID uuid.UUID, ids []uuid.UUID) error {
+	ticker := time.NewTicker(relay.publishLease / 3)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-done:
+			return nil
+		case <-ticker.C:
+			queryCtx, cancel := context.WithTimeout(ctx, leaseQueryTimeout)
+			tag, err := relay.pool.Exec(queryCtx, `UPDATE outbox_events SET publish_claimed_at = clock_timestamp()
+				WHERE id = ANY($1::uuid[]) AND publish_claim_id = $2 AND published_at IS NULL
+				AND publish_claimed_at > clock_timestamp() - $3::interval`, ids, claimID, relay.publishLease.String())
+			cancel()
+			if err != nil {
+				return fmt.Errorf("renew outbox claim: %w", err)
+			}
+			if tag.RowsAffected() != int64(len(ids)) {
+				return fmt.Errorf("outbox claim %s lost during publication", claimID)
+			}
+		}
+	}
 }
 
-func (relay *Relay) publishEvent(ctx context.Context, event Event) publishOutcome {
+func (relay *Relay) publishEvent(ctx context.Context, event Event) error {
 	messageContext := otel.GetTextMapPropagator().Extract(ctx, event.TraceContext)
 	messageContext, span := otel.Tracer("github.com/Rahmannugar/consumel-server/internal/infra/events").Start(
 		messageContext, "outbox.publish", trace.WithSpanKind(trace.SpanKindProducer),
@@ -245,14 +271,14 @@ func (relay *Relay) publishEvent(ctx context.Context, event Event) publishOutcom
 			"aggregate_type", event.AggregateType, "aggregate_id", event.AggregateID,
 			"duration_ms", time.Since(started).Milliseconds(), "error", publishErr)
 		span.RecordError(publishErr)
-		return publishOutcome{event: event, err: publishErr}
+		return publishErr
 	}
 	relay.logger.InfoContext(messageContext, "Outbox publication completed",
 		"event", "outbox.publish.completed", "operation", "outbox.publish",
 		"event_id", event.ID, "event_type", event.Type,
 		"aggregate_type", event.AggregateType, "aggregate_id", event.AggregateID,
 		"duration_ms", time.Since(started).Milliseconds())
-	return publishOutcome{event: event}
+	return nil
 }
 
 func (relay *Relay) claimBatch(ctx context.Context, claimID uuid.UUID) ([]Event, error) {
@@ -261,13 +287,13 @@ func (relay *Relay) claimBatch(ctx context.Context, claimID uuid.UUID) ([]Event,
 	rows, err := relay.pool.Query(ctx, `WITH candidates AS (
 		SELECT id FROM outbox_events
 		WHERE published_at IS NULL AND available_at <= now()
-			AND (publish_claimed_at IS NULL OR publish_claimed_at < now() - $3::interval)
+			AND (publish_claimed_at IS NULL OR publish_claimed_at <= now() - $3::interval)
 		ORDER BY available_at, id
 		FOR UPDATE SKIP LOCKED
 		LIMIT $2
 	)
 	UPDATE outbox_events AS event
-	SET publish_claim_id = $1, publish_claimed_at = now()
+	SET publish_claim_id = $1, publish_claimed_at = clock_timestamp()
 	FROM candidates
 	WHERE event.id = candidates.id
 	RETURNING event.id, event.event_type, event.aggregate_type, event.aggregate_id,
@@ -294,19 +320,38 @@ func (relay *Relay) claimBatch(ctx context.Context, claimID uuid.UUID) ([]Event,
 	return events, nil
 }
 
+// Redis 8.2 has no native producer idempotency. Check and append atomically
+// across a lost XADD response or PostgreSQL checkpoint. A receipt is useful
+// only while the matching stream entry exists. Missing evidence means replay,
+// so consumers still use durable business IDs for idempotency.
+var publishOnce = redis.NewScript(`
+local cursor = redis.call('GET', KEYS[2])
+if cursor then
+	local entries = redis.call('XRANGE', KEYS[1], cursor, cursor)
+	if #entries == 1 and entries[1][2][1] == 'event_id' and entries[1][2][2] == ARGV[2] then
+		return cursor
+	end
+end
+local id = redis.call('XADD', KEYS[1], 'ACKED', 'MAXLEN', '~', ARGV[1], '*',
+	'event_id', ARGV[2], 'event_type', ARGV[3], 'aggregate_type', ARGV[4],
+	'aggregate_id', ARGV[5], 'payload', ARGV[6], 'occurred_at', ARGV[7], 'trace_context', ARGV[8])
+redis.call('SET', KEYS[2], id, 'EX', ARGV[9])
+return id
+`)
+
 func (relay *Relay) publish(ctx context.Context, event Event) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if !json.Valid(event.Payload) {
 		return fmt.Errorf("event %s has invalid JSON payload", event.ID)
 	}
-	_, err := relay.redis.XAdd(ctx, &redis.XAddArgs{
-		Stream: StreamName, Mode: "ACKED", MaxLen: streamMaximumLength, Approx: true,
-		Values: map[string]any{
-			"event_id": event.ID.String(), "event_type": event.Type,
-			"aggregate_type": event.AggregateType, "aggregate_id": event.AggregateID.String(),
-			"payload": string(event.Payload), "occurred_at": event.OccurredAt.UTC().Format(time.RFC3339Nano),
-			"trace_context": encodeTraceContext(event.TraceContext),
-		},
-	}).Result()
+	// Keep receipts for several recovery windows, not the business retention period.
+	keys := []string{StreamName, StreamName + ":receipt:" + event.ID.String()}
+	err := publishOnce.Run(ctx, relay.redis, keys, streamMaximumLength,
+		event.ID.String(), event.Type, event.AggregateType, event.AggregateID.String(),
+		string(event.Payload), event.OccurredAt.UTC().Format(time.RFC3339Nano),
+		encodeTraceContext(event.TraceContext), int64(4*relay.publishLease/time.Second)).Err()
 	if err != nil {
 		return fmt.Errorf("publish event %s to Redis Streams: %w", event.ID, err)
 	}

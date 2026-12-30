@@ -15,10 +15,12 @@ import (
 )
 
 type AllowancePlanService interface {
+	SegmentService
 	Create(context.Context, uuid.UUID, models.BalanceMutationSource, models.AllowancePlanCreateRequest) (models.AllowancePlan, error)
 	Update(context.Context, uuid.UUID, string, models.BalanceMutationSource, models.AllowancePlanUpdateRequest) (models.AllowancePlan, error)
 	Get(context.Context, uuid.UUID, string) (models.AllowancePlan, error)
 	List(context.Context, uuid.UUID, string, *models.OperationListCursor, int) (models.AllowancePlans, error)
+	AssignBatch(context.Context, uuid.UUID, string, models.BalanceMutationSource, models.AllowanceBatchRequest) (models.AllowanceBatchResult, error)
 	ListAssignments(context.Context, uuid.UUID, string, uuid.UUID, int) (models.AllowancePlanAssignments, error)
 	ListRevisions(context.Context, uuid.UUID, string, int64, int) (models.AllowancePlanRevisionPage, error)
 	Archive(context.Context, uuid.UUID, string, int64) error
@@ -33,8 +35,10 @@ func RegisterAllowancePlanRoutes(router gin.IRouter, keys auth.APIKeyAuthenticat
 	public := router.Group("/v1/allowance-plans", auth.RequireProjectAPIKey(keys, logger))
 	dashboard := router.Group("/v1/projects/:projectID/environments/:environment/allowance-plans", balanceDashboardPathParameters())
 	for _, g := range []*gin.RouterGroup{public, dashboard} {
+		h.segmentRoutes(g)
 		g.GET("", allowancePlanPathParameters(), balanceTelemetry("allowance_plans.list", "allowance_plans.listed", "Allowance plans loaded"), gin.WrapF(h.List))
 		g.POST("", allowancePlanPathParameters(), balanceTelemetry("allowance_plans.create", "allowance_plans.created", "Allowance plan created"), gin.WrapF(h.Create))
+		g.POST("/:planKey/assignments", allowancePlanPathParameters(), balanceTelemetry("allowance_plans.assignments.create", "allowance_plans.assignments.processed", "Allowance plan assignment batch processed"), gin.WrapF(h.AssignBatch))
 		g.GET("/:planKey/assignments", allowancePlanPathParameters(), balanceTelemetry("allowance_plans.assignments.list", "allowance_plans.assignments.listed", "Allowance plan assignments loaded"), gin.WrapF(h.ListAssignments))
 		g.GET("/:planKey/revisions", allowancePlanPathParameters(), balanceTelemetry("allowance_plans.revisions.list", "allowance_plans.revisions.listed", "Allowance plan revisions loaded"), gin.WrapF(h.ListRevisions))
 		g.GET("/:planKey", allowancePlanPathParameters(), balanceTelemetry("allowance_plans.get", "allowance_plans.loaded", "Allowance plan loaded"), gin.WrapF(h.Get))
@@ -119,6 +123,12 @@ func (h *AllowancePlanHandler) Archive(w http.ResponseWriter, r *http.Request) {
 }
 func (h *AllowancePlanHandler) respond(w http.ResponseWriter, r *http.Request, out any, err error) {
 	switch {
+	case errors.Is(err, models.ErrSegmentMissing):
+		_ = httpresponse.WriteError(w, 404, "segment_not_found", "Choose an active segment and a current member.")
+	case errors.Is(err, models.ErrSegmentInvalid):
+		_ = httpresponse.WriteError(w, 400, "invalid_segment", "Check the segment name, customer ID, action and versions.")
+	case errors.Is(err, models.ErrSegmentConflict):
+		_ = httpresponse.WriteError(w, 409, "segment_conflict", "Refresh the segment. Use a unique name, add only customers without an existing allowance and remove all members before archiving.")
 	case errors.Is(err, models.ErrAllowancePlanNotFound):
 		_ = httpresponse.WriteError(w, 404, "allowance_plan_not_found", "Choose an active allowance plan in this environment.")
 	case errors.Is(err, models.ErrAllowancePlanInvalid):
@@ -126,13 +136,35 @@ func (h *AllowancePlanHandler) respond(w http.ResponseWriter, r *http.Request, o
 	case errors.Is(err, models.ErrAllowancePlanConflict):
 		_ = httpresponse.WriteError(w, 409, "allowance_plan_version_conflict", "Reload the allowance plan before editing, or choose a different key when creating.")
 	case errors.Is(err, models.ErrAllowancePlanInUse):
-		_ = httpresponse.WriteError(w, 409, "allowance_plan_in_use", "Detach or switch customers and wait for pending changes before archiving this plan.")
+		_ = httpresponse.WriteError(w, 409, "allowance_plan_in_use", "Archive empty segments, detach or switch customers and wait for pending changes before archiving this plan.")
 	case err != nil:
 		h.boundary.writeBalanceError(w, r, err)
 	default:
 		if err = httpresponse.WriteJSON(w, 200, out); err != nil {
 			h.boundary.logResponseFailure(r, err)
 		}
+	}
+}
+
+func (h *AllowancePlanHandler) AssignBatch(w http.ResponseWriter, r *http.Request) {
+	env, source, ok := h.boundary.mutationContext(w, r)
+	if !ok {
+		return
+	}
+	// Allow 50 customer IDs of 255 characters even with escaped UTF-16 pairs.
+	const maximumBatchBytes = 160 << 10
+	var input models.AllowanceBatchRequest
+	if !decodeBoundedRequest(w, r, &input, maximumBatchBytes, "Send one valid allowance plan assignment JSON object.") {
+		return
+	}
+	result, err := h.service.AssignBatch(r.Context(), env, r.PathValue("planKey"), source, input)
+	switch {
+	case errors.Is(err, models.ErrAllowancePlanInvalid), errors.Is(err, models.ErrAllowanceInvalid):
+		_ = httpresponse.WriteError(w, http.StatusBadRequest, "invalid_allowance_batch", "Choose a valid plan, its current version, 1 to 50 distinct customer IDs, and a UTC start time at minute precision.")
+	case errors.Is(err, models.ErrAllowancePlanConflict):
+		_ = httpresponse.WriteError(w, http.StatusConflict, "allowance_plan_version_conflict", "Reload the allowance plan and review its latest settings before assigning customers.")
+	default:
+		h.respond(w, r, result, err)
 	}
 }
 

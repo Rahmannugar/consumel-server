@@ -45,7 +45,7 @@ type AllowancePlanConflict struct {
 }
 type AllowancePlanConflictError struct {
 	Code    string `json:"code" validate:"required" example:"allowance_plan_in_use"`
-	Message string `json:"message" validate:"required" example:"Detach or switch customers and wait for pending changes before archiving this plan."`
+	Message string `json:"message" validate:"required" example:"Archive empty segments, detach or switch customers and wait for pending changes before archiving this plan."`
 }
 
 // @Summary List reusable allowance plans for an environment.
@@ -323,3 +323,258 @@ func ListDashboardAllowancePlanAssignments() {}
 // @Security productionCookieSession
 // @Router /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/revisions [get]
 func ListDashboardAllowancePlanRevisions() {}
+
+// @description Possible codes: invalid_allowance_batch, invalid_request.
+type AllowanceBatchInvalid struct {
+	Error AllowanceBatchInvalidError `json:"error" validate:"required"`
+}
+
+type AllowanceBatchInvalidError struct {
+	Code    string `json:"code" validate:"required" example:"invalid_allowance_batch"`
+	Message string `json:"message" validate:"required" example:"Choose a valid plan, its current version, 1 to 50 distinct customer IDs, and a UTC start time at minute precision."`
+}
+
+// @description Possible codes: allowance_plan_version_conflict, environment_inactive.
+type AllowanceBatchConflict struct {
+	Error AllowanceBatchConflictError `json:"error" validate:"required"`
+}
+
+type AllowanceBatchConflictError struct {
+	Code    string `json:"code" validate:"required" example:"allowance_plan_version_conflict"`
+	Message string `json:"message" validate:"required" example:"Reload the allowance plan and review its latest settings before assigning customers."`
+}
+
+// @Summary Assign a plan to selected customers.
+// @Description Supply the current plan version, a shared UTC start time at minute precision and 1 to 50 distinct customer IDs of up to 255 characters each. Customers commit independently and results follow the input order. Repeating an assignment to the same plan does not issue a second grant. Direct policies, overrides and other plans are protected. Review conflicts before resubmitting and retry temporary failures using the affected IDs.
+// @Tags Allowance plans
+// @Param planKey path string true "The durable lowercase allowance plan key."
+// @Param request body models.AllowanceBatchRequest true "Customer IDs, UTC start time and expected plan version."
+// @Success 200 {object} models.AllowanceBatchResult "A result for each requested customer, including any partial failures."
+// @Failure 400 {object} AllowanceBatchInvalid "Invalid plan key, customer IDs, start time, version or JSON."
+// @Failure 401 {object} InvalidAPIKey "An active project API key is required."
+// @Failure 404 {object} AllowancePlanMissing "The active plan was not found in this environment."
+// @Failure 409 {object} AllowanceBatchConflict "The selected plan version is stale."
+// @Failure 500 {object} BalanceFailed "Processing failed. Some assignments may have committed. Resubmit the same request to reconcile the results."
+// @Security projectAPIKey
+// @Router /v1/allowance-plans/{planKey}/assignments [post]
+func AssignPublicAllowancePlanBatch() {}
+
+// @Summary Assign a plan to selected customers.
+// @Description Supply the current plan version, a shared UTC start time at minute precision and 1 to 50 distinct customer IDs of up to 255 characters each. Customers commit independently and results follow the input order. Repeating an assignment to the same plan does not issue a second grant. Direct policies, overrides and other plans are protected. Review conflicts before resubmitting and retry temporary failures using the affected IDs.
+// @Tags Allowance plans
+// @Param projectId path string true "The immutable project ID."
+// @Param environment path string true "Sandbox or Live." Enums(sandbox,live)
+// @Param planKey path string true "The durable lowercase allowance plan key."
+// @Param request body models.AllowanceBatchRequest true "Customer IDs, UTC start time and expected plan version."
+// @Success 200 {object} models.AllowanceBatchResult "A result for each requested customer, including any partial failures."
+// @Failure 400 {object} AllowanceBatchInvalid "Invalid project, environment, plan key, customer IDs, start time, version or JSON."
+// @Failure 401 {object} NotAuthenticated "A dashboard session is required."
+// @Failure 404 {object} AllowancePlanMissing "The active plan or accessible environment was not found."
+// @Failure 409 {object} AllowanceBatchConflict "The selected plan version is stale or the environment is inactive."
+// @Failure 500 {object} BalanceFailed "Processing failed. Some assignments may have committed. Resubmit the same request to reconcile the results."
+// @Security localCookieSession
+// @Security productionCookieSession
+// @Router /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/assignments [post]
+func AssignDashboardAllowancePlanBatch() {}
+
+// @description Segment requests can fail with invalid_segment, invalid_request, invalid_cursor or invalid_limit.
+type SegmentInvalid struct {
+	Error SegmentInvalidDetail `json:"error" validate:"required"`
+}
+type SegmentInvalidDetail struct {
+	Code    string `json:"code" validate:"required" example:"invalid_segment"`
+	Message string `json:"message" validate:"required" example:"Check the segment name, customer ID, action and versions."`
+}
+
+// @description Possible codes include segment_conflict, allowance_plan_version_conflict and environment_inactive.
+type SegmentConflict struct {
+	Error SegmentConflictDetail `json:"error" validate:"required"`
+}
+type SegmentConflictDetail struct {
+	Code    string `json:"code" validate:"required" example:"segment_conflict"`
+	Message string `json:"message" validate:"required" example:"Refresh the segment. Use a unique name, add only customers without an existing allowance and remove all members before archiving."`
+}
+
+// @description Possible codes include segment_not_found, allowance_plan_not_found, balance_subject_not_found and project_environment_not_found.
+type SegmentMissing struct {
+	Error SegmentMissingDetail `json:"error" validate:"required"`
+}
+type SegmentMissingDetail struct {
+	Code    string `json:"code" validate:"required" example:"segment_not_found"`
+	Message string `json:"message" validate:"required" example:"Choose an active segment and a current member."`
+}
+
+// @Summary List active segments for the plan and their member counts.
+// @Description Results are ordered by segment ID.
+// @Tags Allowance plans
+// @Param planKey path string true "Active allowance plan key."
+// @Param cursor query string false "Next cursor from the previous page."
+// @Param limit query int false "Page size." minimum(1) maximum(100) default(20)
+// @Success 200 {object} models.SegmentPage "Segment data."
+// @Failure 400 {object} SegmentInvalid "Invalid segment parameters."
+// @Failure 401 {object} InvalidAPIKey "Authentication required."
+// @Failure 404 {object} SegmentMissing "The resource was not found in this environment."
+// @Failure 409 {object} SegmentConflict "Reload the plan and check membership and customer settings."
+// @Failure 500 {object} BalanceFailed "Unable to complete the segment request."
+// @Security projectAPIKey
+// @Router /v1/allowance-plans/{planKey}/segments [get]
+func PublicListSegments() {}
+
+// @Summary Create a named segment for the selected plan version.
+// @Description Use a unique name within this plan. An active segment blocks plan archival even when empty.
+// @Tags Allowance plans
+// @Param planKey path string true "Active allowance plan key."
+// @Param request body models.SegmentCreate true "Use a unique name within this plan. An active segment blocks plan archival even when empty."
+// @Success 200 {object} models.Segment "Segment data."
+// @Failure 400 {object} SegmentInvalid "Invalid segment parameters."
+// @Failure 401 {object} InvalidAPIKey "Authentication required."
+// @Failure 404 {object} SegmentMissing "The resource was not found in this environment."
+// @Failure 409 {object} SegmentConflict "Reload the plan and check membership and customer settings."
+// @Failure 500 {object} BalanceFailed "Unable to complete the segment request."
+// @Security projectAPIKey
+// @Router /v1/allowance-plans/{planKey}/segments [post]
+func PublicCreateSegment() {}
+
+// @Summary Archive an empty segment using its current version.
+// @Description Remove all members first. Historical membership records are retained.
+// @Tags Allowance plans
+// @Param planKey path string true "Active allowance plan key."
+// @Param segmentId path string true "Segment UUID from the plan segment list."
+// @Param version query int true "Current segment version." minimum(1)
+// @Success 204 "Empty segment archived."
+// @Failure 400 {object} SegmentInvalid "Invalid segment parameters."
+// @Failure 401 {object} InvalidAPIKey "Authentication required."
+// @Failure 404 {object} SegmentMissing "The resource was not found in this environment."
+// @Failure 409 {object} SegmentConflict "Reload the plan and check membership and customer settings."
+// @Failure 500 {object} BalanceFailed "Unable to complete the segment request."
+// @Security projectAPIKey
+// @Router /v1/allowance-plans/{planKey}/segments/{segmentId} [delete]
+func PublicArchiveSegment() {}
+
+// @Summary List current members and whether the segment controls their allowance.
+// @Description A subsequent customer edit takes precedence over the segment.
+// @Tags Allowance plans
+// @Param planKey path string true "Active allowance plan key."
+// @Param segmentId path string true "Segment UUID from the plan segment list."
+// @Param cursor query string false "Next cursor from the previous page."
+// @Param limit query int false "Page size." minimum(1) maximum(100) default(20)
+// @Success 200 {object} models.MemberPage "Segment data."
+// @Failure 400 {object} SegmentInvalid "Invalid segment parameters."
+// @Failure 401 {object} InvalidAPIKey "Authentication required."
+// @Failure 404 {object} SegmentMissing "The resource was not found in this environment."
+// @Failure 409 {object} SegmentConflict "Reload the plan and check membership and customer settings."
+// @Failure 500 {object} BalanceFailed "Unable to complete the segment request."
+// @Security projectAPIKey
+// @Router /v1/allowance-plans/{planKey}/segments/{segmentId}/members [get]
+func PublicListMembers() {}
+
+// @Summary Add or remove a customer using the current segment and plan versions.
+// @Description Join starts a new allowance at the current UTC minute or resumes a previously stopped segment allowance at renewal. Existing customer settings are protected. Leave stops segment issuance at renewal unless a later customer edit owns the policy. Reload members and versions after a conflict or uncertain response.
+// @Tags Allowance plans
+// @Param planKey path string true "Active allowance plan key."
+// @Param segmentId path string true "Segment UUID from the plan segment list."
+// @Param request body models.MembershipChange true "Join starts a new allowance at the current UTC minute or resumes a previously stopped segment allowance at renewal. Existing customer settings are protected. Leave stops segment issuance at renewal unless a later customer edit owns the policy. Reload members and versions after a conflict or uncertain response."
+// @Success 200 {object} models.Segment "Segment data."
+// @Failure 400 {object} SegmentInvalid "Invalid segment parameters."
+// @Failure 401 {object} InvalidAPIKey "Authentication required."
+// @Failure 404 {object} SegmentMissing "The resource was not found in this environment."
+// @Failure 409 {object} SegmentConflict "Reload the plan and check membership and customer settings."
+// @Failure 500 {object} BalanceFailed "Unable to complete the segment request."
+// @Security projectAPIKey
+// @Router /v1/allowance-plans/{planKey}/segments/{segmentId}/members [put]
+func PublicChangeMembership() {}
+
+// @Summary List active segments for the plan and their member counts.
+// @Description Results are ordered by segment ID.
+// @Tags Allowance plans
+// @Param projectId path string true "The immutable project ID."
+// @Param environment path string true "Sandbox or Live." Enums(sandbox,live)
+// @Param planKey path string true "Active allowance plan key."
+// @Param cursor query string false "Next cursor from the previous page."
+// @Param limit query int false "Page size." minimum(1) maximum(100) default(20)
+// @Success 200 {object} models.SegmentPage "Segment data."
+// @Failure 400 {object} SegmentInvalid "Invalid segment parameters."
+// @Failure 401 {object} NotAuthenticated "Authentication required."
+// @Failure 404 {object} SegmentMissing "The resource was not found in this environment."
+// @Failure 409 {object} SegmentConflict "Reload the plan and check membership and customer settings."
+// @Failure 500 {object} BalanceFailed "Unable to complete the segment request."
+// @Security localCookieSession
+// @Security productionCookieSession
+// @Router /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/segments [get]
+func DashboardListSegments() {}
+
+// @Summary Create a named segment for the selected plan version.
+// @Description Use a unique name within this plan. An active segment blocks plan archival even when empty.
+// @Tags Allowance plans
+// @Param projectId path string true "The immutable project ID."
+// @Param environment path string true "Sandbox or Live." Enums(sandbox,live)
+// @Param planKey path string true "Active allowance plan key."
+// @Param request body models.SegmentCreate true "Use a unique name within this plan. An active segment blocks plan archival even when empty."
+// @Success 200 {object} models.Segment "Segment data."
+// @Failure 400 {object} SegmentInvalid "Invalid segment parameters."
+// @Failure 401 {object} NotAuthenticated "Authentication required."
+// @Failure 404 {object} SegmentMissing "The resource was not found in this environment."
+// @Failure 409 {object} SegmentConflict "Reload the plan and check membership and customer settings."
+// @Failure 500 {object} BalanceFailed "Unable to complete the segment request."
+// @Security localCookieSession
+// @Security productionCookieSession
+// @Router /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/segments [post]
+func DashboardCreateSegment() {}
+
+// @Summary Archive an empty segment using its current version.
+// @Description Remove all members first. Historical membership records are retained.
+// @Tags Allowance plans
+// @Param projectId path string true "The immutable project ID."
+// @Param environment path string true "Sandbox or Live." Enums(sandbox,live)
+// @Param planKey path string true "Active allowance plan key."
+// @Param segmentId path string true "Segment UUID from the plan segment list."
+// @Param version query int true "Current segment version." minimum(1)
+// @Success 204 "Empty segment archived."
+// @Failure 400 {object} SegmentInvalid "Invalid segment parameters."
+// @Failure 401 {object} NotAuthenticated "Authentication required."
+// @Failure 404 {object} SegmentMissing "The resource was not found in this environment."
+// @Failure 409 {object} SegmentConflict "Reload the plan and check membership and customer settings."
+// @Failure 500 {object} BalanceFailed "Unable to complete the segment request."
+// @Security localCookieSession
+// @Security productionCookieSession
+// @Router /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/segments/{segmentId} [delete]
+func DashboardArchiveSegment() {}
+
+// @Summary List current members and whether the segment controls their allowance.
+// @Description A subsequent customer edit takes precedence over the segment.
+// @Tags Allowance plans
+// @Param projectId path string true "The immutable project ID."
+// @Param environment path string true "Sandbox or Live." Enums(sandbox,live)
+// @Param planKey path string true "Active allowance plan key."
+// @Param segmentId path string true "Segment UUID from the plan segment list."
+// @Param cursor query string false "Next cursor from the previous page."
+// @Param limit query int false "Page size." minimum(1) maximum(100) default(20)
+// @Success 200 {object} models.MemberPage "Segment data."
+// @Failure 400 {object} SegmentInvalid "Invalid segment parameters."
+// @Failure 401 {object} NotAuthenticated "Authentication required."
+// @Failure 404 {object} SegmentMissing "The resource was not found in this environment."
+// @Failure 409 {object} SegmentConflict "Reload the plan and check membership and customer settings."
+// @Failure 500 {object} BalanceFailed "Unable to complete the segment request."
+// @Security localCookieSession
+// @Security productionCookieSession
+// @Router /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/segments/{segmentId}/members [get]
+func DashboardListMembers() {}
+
+// @Summary Add or remove a customer using the current segment and plan versions.
+// @Description Join starts a new allowance at the current UTC minute or resumes a previously stopped segment allowance at renewal. Existing customer settings are protected. Leave stops segment issuance at renewal unless a later customer edit owns the policy. Reload members and versions after a conflict or uncertain response.
+// @Tags Allowance plans
+// @Param projectId path string true "The immutable project ID."
+// @Param environment path string true "Sandbox or Live." Enums(sandbox,live)
+// @Param planKey path string true "Active allowance plan key."
+// @Param segmentId path string true "Segment UUID from the plan segment list."
+// @Param request body models.MembershipChange true "Join starts a new allowance at the current UTC minute or resumes a previously stopped segment allowance at renewal. Existing customer settings are protected. Leave stops segment issuance at renewal unless a later customer edit owns the policy. Reload members and versions after a conflict or uncertain response."
+// @Success 200 {object} models.Segment "Segment data."
+// @Failure 400 {object} SegmentInvalid "Invalid segment parameters."
+// @Failure 401 {object} NotAuthenticated "Authentication required."
+// @Failure 404 {object} SegmentMissing "The resource was not found in this environment."
+// @Failure 409 {object} SegmentConflict "Reload the plan and check membership and customer settings."
+// @Failure 500 {object} BalanceFailed "Unable to complete the segment request."
+// @Security localCookieSession
+// @Security productionCookieSession
+// @Router /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/segments/{segmentId}/members [put]
+func DashboardChangeMembership() {}

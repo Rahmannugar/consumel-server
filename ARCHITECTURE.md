@@ -34,6 +34,17 @@ listener outages. The relay reestablishes LISTEN before rescanning the outbox.
 Consumers process at least once with durable idempotency and explicit recovery. Slow providers stay outside
 synchronous product transactions. Each workload has its own bounded capacity.
 
+The relay, email sender and allowance renewer refresh expiring PostgreSQL
+claims. A hard deadline bounds each attempt even when heartbeats succeed.
+Losing a claim cancels work and prevents the old worker from recording a
+result. Recovery checks the Redis publication receipt and stream entry, the
+email outcome and provider ID, or the allowance period under the balance
+lock. An uncertain email send reuses its encrypted rendering and provider key.
+
+Cleanup deletes published outbox events and terminal email jobs in bounded
+transactions seven days after publication and terminal update respectively.
+Busy rows wait for a later sweep. Allowance periods remain business history.
+
 Prepared statements remain cached, with parameter-specific PostgreSQL planning
 through `plan_cache_mode=force_custom_plan` to preserve selective query plans.
 Application pools bound client connections; deployment uses PgBouncer to bound

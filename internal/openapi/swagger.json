@@ -35,6 +35,80 @@
                 ],
                 "type": "object"
             },
+            "models.AllowanceBatchItem": {
+                "properties": {
+                    "customerId": {
+                        "example": "cust_northwind",
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "assigned",
+                            "already_assigned",
+                            "protected",
+                            "not_found",
+                            "conflict",
+                            "retryable"
+                        ],
+                        "example": "assigned",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "customerId",
+                    "status"
+                ],
+                "type": "object"
+            },
+            "models.AllowanceBatchRequest": {
+                "properties": {
+                    "customerIds": {
+                        "example": [
+                            "cust_northwind",
+                            "cust_lakeside"
+                        ],
+                        "items": {
+                            "type": "string"
+                        },
+                        "maxItems": 50,
+                        "minItems": 1,
+                        "type": "array",
+                        "uniqueItems": true
+                    },
+                    "startsAt": {
+                        "example": "2026-12-01T09:00:00Z",
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 2,
+                        "format": "int64",
+                        "minimum": 1,
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "customerIds",
+                    "startsAt",
+                    "version"
+                ],
+                "type": "object"
+            },
+            "models.AllowanceBatchResult": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/models.AllowanceBatchItem"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "results"
+                ],
+                "type": "object"
+            },
             "models.AllowancePlanAssignment": {
                 "properties": {
                     "current": {
@@ -438,6 +512,59 @@
                 ],
                 "type": "object"
             },
+            "models.MemberPage": {
+                "properties": {
+                    "members": {
+                        "items": {
+                            "$ref": "#/components/schemas/models.SegmentMember"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "nextCursor": {
+                        "example": "019a5db9-3e67-7000-8000-000000000011",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "members"
+                ],
+                "type": "object"
+            },
+            "models.MembershipChange": {
+                "properties": {
+                    "action": {
+                        "enum": [
+                            "join",
+                            "leave"
+                        ],
+                        "example": "join",
+                        "type": "string"
+                    },
+                    "customerId": {
+                        "example": "cust_northwind",
+                        "maxLength": 255,
+                        "type": "string"
+                    },
+                    "planVersion": {
+                        "example": 2,
+                        "minimum": 1,
+                        "type": "integer"
+                    },
+                    "version": {
+                        "example": 1,
+                        "minimum": 1,
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "action",
+                    "customerId",
+                    "planVersion",
+                    "version"
+                ],
+                "type": "object"
+            },
             "models.Metadata": {
                 "properties": {
                     "country": {
@@ -472,6 +599,87 @@
                     "MeterTypePostpaid",
                     "MeterTypeHybrid"
                 ]
+            },
+            "models.Segment": {
+                "properties": {
+                    "id": {
+                        "example": "019a5db9-3e67-7000-8000-000000000009",
+                        "format": "uuid",
+                        "type": "string"
+                    },
+                    "memberCount": {
+                        "example": 2,
+                        "type": "integer"
+                    },
+                    "name": {
+                        "example": "Early access",
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 3,
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "id",
+                    "name",
+                    "version"
+                ],
+                "type": "object"
+            },
+            "models.SegmentCreate": {
+                "properties": {
+                    "name": {
+                        "example": "Early access",
+                        "maxLength": 100,
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 2,
+                        "minimum": 1,
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "name",
+                    "version"
+                ],
+                "type": "object"
+            },
+            "models.SegmentMember": {
+                "properties": {
+                    "customerId": {
+                        "example": "cust_northwind",
+                        "type": "string"
+                    },
+                    "managed": {
+                        "example": true,
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "customerId"
+                ],
+                "type": "object"
+            },
+            "models.SegmentPage": {
+                "properties": {
+                    "nextCursor": {
+                        "example": "019a5db9-3e67-7000-8000-000000000009",
+                        "type": "string"
+                    },
+                    "segments": {
+                        "items": {
+                            "$ref": "#/components/schemas/models.Segment"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "segments"
+                ],
+                "type": "object"
             },
             "models.SetBalanceRequest": {
                 "properties": {
@@ -611,6 +819,64 @@
                 "required": [
                     "email",
                     "id"
+                ],
+                "type": "object"
+            },
+            "openapi.AllowanceBatchConflict": {
+                "description": "Possible codes: allowance_plan_version_conflict, environment_inactive.",
+                "properties": {
+                    "error": {
+                        "$ref": "#/components/schemas/openapi.AllowanceBatchConflictError"
+                    }
+                },
+                "required": [
+                    "error"
+                ],
+                "type": "object"
+            },
+            "openapi.AllowanceBatchConflictError": {
+                "properties": {
+                    "code": {
+                        "example": "allowance_plan_version_conflict",
+                        "type": "string"
+                    },
+                    "message": {
+                        "example": "Reload the allowance plan and review its latest settings before assigning customers.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "message"
+                ],
+                "type": "object"
+            },
+            "openapi.AllowanceBatchInvalid": {
+                "description": "Possible codes: invalid_allowance_batch, invalid_request.",
+                "properties": {
+                    "error": {
+                        "$ref": "#/components/schemas/openapi.AllowanceBatchInvalidError"
+                    }
+                },
+                "required": [
+                    "error"
+                ],
+                "type": "object"
+            },
+            "openapi.AllowanceBatchInvalidError": {
+                "properties": {
+                    "code": {
+                        "example": "invalid_allowance_batch",
+                        "type": "string"
+                    },
+                    "message": {
+                        "example": "Choose a valid plan, its current version, 1 to 50 distinct customer IDs, and a UTC start time at minute precision.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "message"
                 ],
                 "type": "object"
             },
@@ -922,7 +1188,7 @@
                         "type": "string"
                     },
                     "message": {
-                        "example": "Detach or switch customers and wait for pending changes before archiving this plan.",
+                        "example": "Archive empty segments, detach or switch customers and wait for pending changes before archiving this plan.",
                         "type": "string"
                     }
                 },
@@ -3719,6 +3985,93 @@
                 ],
                 "type": "object"
             },
+            "openapi.SegmentConflict": {
+                "description": "Possible codes include segment_conflict, allowance_plan_version_conflict and environment_inactive.",
+                "properties": {
+                    "error": {
+                        "$ref": "#/components/schemas/openapi.SegmentConflictDetail"
+                    }
+                },
+                "required": [
+                    "error"
+                ],
+                "type": "object"
+            },
+            "openapi.SegmentConflictDetail": {
+                "properties": {
+                    "code": {
+                        "example": "segment_conflict",
+                        "type": "string"
+                    },
+                    "message": {
+                        "example": "Refresh the segment. Use a unique name, add only customers without an existing allowance and remove all members before archiving.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "message"
+                ],
+                "type": "object"
+            },
+            "openapi.SegmentInvalid": {
+                "description": "Segment requests can fail with invalid_segment, invalid_request, invalid_cursor or invalid_limit.",
+                "properties": {
+                    "error": {
+                        "$ref": "#/components/schemas/openapi.SegmentInvalidDetail"
+                    }
+                },
+                "required": [
+                    "error"
+                ],
+                "type": "object"
+            },
+            "openapi.SegmentInvalidDetail": {
+                "properties": {
+                    "code": {
+                        "example": "invalid_segment",
+                        "type": "string"
+                    },
+                    "message": {
+                        "example": "Check the segment name, customer ID, action and versions.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "message"
+                ],
+                "type": "object"
+            },
+            "openapi.SegmentMissing": {
+                "description": "Possible codes include segment_not_found, allowance_plan_not_found, balance_subject_not_found and project_environment_not_found.",
+                "properties": {
+                    "error": {
+                        "$ref": "#/components/schemas/openapi.SegmentMissingDetail"
+                    }
+                },
+                "required": [
+                    "error"
+                ],
+                "type": "object"
+            },
+            "openapi.SegmentMissingDetail": {
+                "properties": {
+                    "code": {
+                        "example": "segment_not_found",
+                        "type": "string"
+                    },
+                    "message": {
+                        "example": "Choose an active segment and a current member.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "message"
+                ],
+                "type": "object"
+            },
             "openapi.ServerError": {
                 "properties": {
                     "error": {
@@ -6245,6 +6598,104 @@
                 "tags": [
                     "Allowance plans"
                 ]
+            },
+            "post": {
+                "description": "Supply the current plan version, a shared UTC start time at minute precision and 1 to 50 distinct customer IDs of up to 255 characters each. Customers commit independently and results follow the input order. Repeating an assignment to the same plan does not issue a second grant. Direct policies, overrides and other plans are protected. Review conflicts before resubmitting and retry temporary failures using the affected IDs.",
+                "parameters": [
+                    {
+                        "description": "The durable lowercase allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/models.AllowanceBatchRequest",
+                                "summary": "request",
+                                "description": "Customer IDs, UTC start time and expected plan version."
+                            }
+                        }
+                    },
+                    "description": "Customer IDs, UTC start time and expected plan version.",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.AllowanceBatchResult"
+                                }
+                            }
+                        },
+                        "description": "A result for each requested customer, including any partial failures."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowanceBatchInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid plan key, customer IDs, start time, version or JSON."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "An active project API key is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The active plan was not found in this environment."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowanceBatchConflict"
+                                }
+                            }
+                        },
+                        "description": "The selected plan version is stale."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "Processing failed. Some assignments may have committed. Resubmit the same request to reconcile the results."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "Assign a plan to selected customers.",
+                "tags": [
+                    "Allowance plans"
+                ]
             }
         },
         "/v1/allowance-plans/{planKey}/revisions": {
@@ -6338,6 +6789,531 @@
                     }
                 ],
                 "summary": "List immutable allowance plan revisions from newest to oldest.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            }
+        },
+        "/v1/allowance-plans/{planKey}/segments": {
+            "get": {
+                "description": "Results are ordered by segment ID.",
+                "parameters": [
+                    {
+                        "description": "Active allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Next cursor from the previous page.",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Page size.",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 20,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.SegmentPage"
+                                }
+                            }
+                        },
+                        "description": "Segment data."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid segment parameters."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "Authentication required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentMissing"
+                                }
+                            }
+                        },
+                        "description": "The resource was not found in this environment."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentConflict"
+                                }
+                            }
+                        },
+                        "description": "Reload the plan and check membership and customer settings."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "Unable to complete the segment request."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "List active segments for the plan and their member counts.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            },
+            "post": {
+                "description": "Use a unique name within this plan. An active segment blocks plan archival even when empty.",
+                "parameters": [
+                    {
+                        "description": "Active allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/models.SegmentCreate",
+                                "summary": "request",
+                                "description": "Use a unique name within this plan. An active segment blocks plan archival even when empty."
+                            }
+                        }
+                    },
+                    "description": "Use a unique name within this plan. An active segment blocks plan archival even when empty.",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.Segment"
+                                }
+                            }
+                        },
+                        "description": "Segment data."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid segment parameters."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "Authentication required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentMissing"
+                                }
+                            }
+                        },
+                        "description": "The resource was not found in this environment."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentConflict"
+                                }
+                            }
+                        },
+                        "description": "Reload the plan and check membership and customer settings."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "Unable to complete the segment request."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "Create a named segment for the selected plan version.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            }
+        },
+        "/v1/allowance-plans/{planKey}/segments/{segmentId}": {
+            "delete": {
+                "description": "Remove all members first. Historical membership records are retained.",
+                "parameters": [
+                    {
+                        "description": "Active allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Segment UUID from the plan segment list.",
+                        "in": "path",
+                        "name": "segmentId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Current segment version.",
+                        "in": "query",
+                        "name": "version",
+                        "required": true,
+                        "schema": {
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Empty segment archived."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid segment parameters."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "Authentication required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentMissing"
+                                }
+                            }
+                        },
+                        "description": "The resource was not found in this environment."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentConflict"
+                                }
+                            }
+                        },
+                        "description": "Reload the plan and check membership and customer settings."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "Unable to complete the segment request."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "Archive an empty segment using its current version.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            }
+        },
+        "/v1/allowance-plans/{planKey}/segments/{segmentId}/members": {
+            "get": {
+                "description": "A subsequent customer edit takes precedence over the segment.",
+                "parameters": [
+                    {
+                        "description": "Active allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Segment UUID from the plan segment list.",
+                        "in": "path",
+                        "name": "segmentId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Next cursor from the previous page.",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Page size.",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 20,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.MemberPage"
+                                }
+                            }
+                        },
+                        "description": "Segment data."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid segment parameters."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "Authentication required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentMissing"
+                                }
+                            }
+                        },
+                        "description": "The resource was not found in this environment."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentConflict"
+                                }
+                            }
+                        },
+                        "description": "Reload the plan and check membership and customer settings."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "Unable to complete the segment request."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "List current members and whether the segment controls their allowance.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            },
+            "put": {
+                "description": "Join starts a new allowance at the current UTC minute or resumes a previously stopped segment allowance at renewal. Existing customer settings are protected. Leave stops segment issuance at renewal unless a later customer edit owns the policy. Reload members and versions after a conflict or uncertain response.",
+                "parameters": [
+                    {
+                        "description": "Active allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Segment UUID from the plan segment list.",
+                        "in": "path",
+                        "name": "segmentId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/models.MembershipChange",
+                                "summary": "request",
+                                "description": "Join starts a new allowance at the current UTC minute or resumes a previously stopped segment allowance at renewal. Existing customer settings are protected. Leave stops segment issuance at renewal unless a later customer edit owns the policy. Reload members and versions after a conflict or uncertain response."
+                            }
+                        }
+                    },
+                    "description": "Join starts a new allowance at the current UTC minute or resumes a previously stopped segment allowance at renewal. Existing customer settings are protected. Leave stops segment issuance at renewal unless a later customer edit owns the policy. Reload members and versions after a conflict or uncertain response.",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.Segment"
+                                }
+                            }
+                        },
+                        "description": "Segment data."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid segment parameters."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "Authentication required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentMissing"
+                                }
+                            }
+                        },
+                        "description": "The resource was not found in this environment."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentConflict"
+                                }
+                            }
+                        },
+                        "description": "Reload the plan and check membership and customer settings."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "Unable to complete the segment request."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "Add or remove a customer using the current segment and plan versions.",
                 "tags": [
                     "Allowance plans"
                 ]
@@ -9303,6 +10279,129 @@
                 "tags": [
                     "Allowance plans"
                 ]
+            },
+            "post": {
+                "description": "Supply the current plan version, a shared UTC start time at minute precision and 1 to 50 distinct customer IDs of up to 255 characters each. Customers commit independently and results follow the input order. Repeating an assignment to the same plan does not issue a second grant. Direct policies, overrides and other plans are protected. Review conflicts before resubmitting and retry temporary failures using the affected IDs.",
+                "parameters": [
+                    {
+                        "description": "The immutable project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sandbox or Live.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The durable lowercase allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/models.AllowanceBatchRequest",
+                                "summary": "request",
+                                "description": "Customer IDs, UTC start time and expected plan version."
+                            }
+                        }
+                    },
+                    "description": "Customer IDs, UTC start time and expected plan version.",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.AllowanceBatchResult"
+                                }
+                            }
+                        },
+                        "description": "A result for each requested customer, including any partial failures."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowanceBatchInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid project, environment, plan key, customer IDs, start time, version or JSON."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "A dashboard session is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowancePlanMissing"
+                                }
+                            }
+                        },
+                        "description": "The active plan or accessible environment was not found."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.AllowanceBatchConflict"
+                                }
+                            }
+                        },
+                        "description": "The selected plan version is stale or the environment is inactive."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "Processing failed. Some assignments may have committed. Resubmit the same request to reconcile the results."
+                    }
+                },
+                "security": [
+                    {
+                        "localCookieSession": []
+                    },
+                    {
+                        "productionCookieSession": []
+                    }
+                ],
+                "summary": "Assign a plan to selected customers.",
+                "tags": [
+                    "Allowance plans"
+                ]
             }
         },
         "/v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/revisions": {
@@ -9431,6 +10530,656 @@
                     }
                 ],
                 "summary": "List immutable allowance plan revisions from newest to oldest.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            }
+        },
+        "/v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/segments": {
+            "get": {
+                "description": "Results are ordered by segment ID.",
+                "parameters": [
+                    {
+                        "description": "The immutable project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sandbox or Live.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Active allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Next cursor from the previous page.",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Page size.",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 20,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.SegmentPage"
+                                }
+                            }
+                        },
+                        "description": "Segment data."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid segment parameters."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "Authentication required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentMissing"
+                                }
+                            }
+                        },
+                        "description": "The resource was not found in this environment."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentConflict"
+                                }
+                            }
+                        },
+                        "description": "Reload the plan and check membership and customer settings."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "Unable to complete the segment request."
+                    }
+                },
+                "security": [
+                    {
+                        "localCookieSession": []
+                    },
+                    {
+                        "productionCookieSession": []
+                    }
+                ],
+                "summary": "List active segments for the plan and their member counts.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            },
+            "post": {
+                "description": "Use a unique name within this plan. An active segment blocks plan archival even when empty.",
+                "parameters": [
+                    {
+                        "description": "The immutable project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sandbox or Live.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Active allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/models.SegmentCreate",
+                                "summary": "request",
+                                "description": "Use a unique name within this plan. An active segment blocks plan archival even when empty."
+                            }
+                        }
+                    },
+                    "description": "Use a unique name within this plan. An active segment blocks plan archival even when empty.",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.Segment"
+                                }
+                            }
+                        },
+                        "description": "Segment data."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid segment parameters."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "Authentication required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentMissing"
+                                }
+                            }
+                        },
+                        "description": "The resource was not found in this environment."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentConflict"
+                                }
+                            }
+                        },
+                        "description": "Reload the plan and check membership and customer settings."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "Unable to complete the segment request."
+                    }
+                },
+                "security": [
+                    {
+                        "localCookieSession": []
+                    },
+                    {
+                        "productionCookieSession": []
+                    }
+                ],
+                "summary": "Create a named segment for the selected plan version.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            }
+        },
+        "/v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/segments/{segmentId}": {
+            "delete": {
+                "description": "Remove all members first. Historical membership records are retained.",
+                "parameters": [
+                    {
+                        "description": "The immutable project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sandbox or Live.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Active allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Segment UUID from the plan segment list.",
+                        "in": "path",
+                        "name": "segmentId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Current segment version.",
+                        "in": "query",
+                        "name": "version",
+                        "required": true,
+                        "schema": {
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Empty segment archived."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid segment parameters."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "Authentication required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentMissing"
+                                }
+                            }
+                        },
+                        "description": "The resource was not found in this environment."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentConflict"
+                                }
+                            }
+                        },
+                        "description": "Reload the plan and check membership and customer settings."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "Unable to complete the segment request."
+                    }
+                },
+                "security": [
+                    {
+                        "localCookieSession": []
+                    },
+                    {
+                        "productionCookieSession": []
+                    }
+                ],
+                "summary": "Archive an empty segment using its current version.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            }
+        },
+        "/v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/segments/{segmentId}/members": {
+            "get": {
+                "description": "A subsequent customer edit takes precedence over the segment.",
+                "parameters": [
+                    {
+                        "description": "The immutable project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sandbox or Live.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Active allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Segment UUID from the plan segment list.",
+                        "in": "path",
+                        "name": "segmentId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Next cursor from the previous page.",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Page size.",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 20,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.MemberPage"
+                                }
+                            }
+                        },
+                        "description": "Segment data."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid segment parameters."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "Authentication required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentMissing"
+                                }
+                            }
+                        },
+                        "description": "The resource was not found in this environment."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentConflict"
+                                }
+                            }
+                        },
+                        "description": "Reload the plan and check membership and customer settings."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "Unable to complete the segment request."
+                    }
+                },
+                "security": [
+                    {
+                        "localCookieSession": []
+                    },
+                    {
+                        "productionCookieSession": []
+                    }
+                ],
+                "summary": "List current members and whether the segment controls their allowance.",
+                "tags": [
+                    "Allowance plans"
+                ]
+            },
+            "put": {
+                "description": "Join starts a new allowance at the current UTC minute or resumes a previously stopped segment allowance at renewal. Existing customer settings are protected. Leave stops segment issuance at renewal unless a later customer edit owns the policy. Reload members and versions after a conflict or uncertain response.",
+                "parameters": [
+                    {
+                        "description": "The immutable project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sandbox or Live.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Active allowance plan key.",
+                        "in": "path",
+                        "name": "planKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Segment UUID from the plan segment list.",
+                        "in": "path",
+                        "name": "segmentId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/models.MembershipChange",
+                                "summary": "request",
+                                "description": "Join starts a new allowance at the current UTC minute or resumes a previously stopped segment allowance at renewal. Existing customer settings are protected. Leave stops segment issuance at renewal unless a later customer edit owns the policy. Reload members and versions after a conflict or uncertain response."
+                            }
+                        }
+                    },
+                    "description": "Join starts a new allowance at the current UTC minute or resumes a previously stopped segment allowance at renewal. Existing customer settings are protected. Leave stops segment issuance at renewal unless a later customer edit owns the policy. Reload members and versions after a conflict or uncertain response.",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.Segment"
+                                }
+                            }
+                        },
+                        "description": "Segment data."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid segment parameters."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "Authentication required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentMissing"
+                                }
+                            }
+                        },
+                        "description": "The resource was not found in this environment."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.SegmentConflict"
+                                }
+                            }
+                        },
+                        "description": "Reload the plan and check membership and customer settings."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.BalanceFailed"
+                                }
+                            }
+                        },
+                        "description": "Unable to complete the segment request."
+                    }
+                },
+                "security": [
+                    {
+                        "localCookieSession": []
+                    },
+                    {
+                        "productionCookieSession": []
+                    }
+                ],
+                "summary": "Add or remove a customer using the current segment and plan versions.",
                 "tags": [
                     "Allowance plans"
                 ]

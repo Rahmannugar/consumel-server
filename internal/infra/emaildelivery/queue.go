@@ -29,13 +29,14 @@ const (
 )
 
 type Payload struct {
-	SubjectID        string    `json:"subjectId,omitempty"`
-	Recipient        string    `json:"recipient"`
-	Code             string    `json:"code,omitempty"`
-	URL              string    `json:"url,omitempty"`
-	OrganizationName string    `json:"organizationName,omitempty"`
-	ProjectName      string    `json:"projectName,omitempty"`
-	ExpiresAt        time.Time `json:"expiresAt"`
+	Rendered         *renderedEmail `json:"rendered,omitempty"`
+	SubjectID        string         `json:"subjectId,omitempty"`
+	Recipient        string         `json:"recipient"`
+	Code             string         `json:"code,omitempty"`
+	URL              string         `json:"url,omitempty"`
+	OrganizationName string         `json:"organizationName,omitempty"`
+	ProjectName      string         `json:"projectName,omitempty"`
+	ExpiresAt        time.Time      `json:"expiresAt"`
 }
 
 type Queue struct {
@@ -105,17 +106,10 @@ func (queue *Queue) EnqueueTx(
 	if err != nil {
 		return fmt.Errorf("generate email delivery ID: %w", err)
 	}
-	encoded, err := json.Marshal(payload)
+	ciphertext, nonce, err := queue.encrypt(deliveryID, payload)
 	if err != nil {
-		return fmt.Errorf("encode email delivery payload: %w", err)
+		return err
 	}
-	nonce := make([]byte, queue.aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return fmt.Errorf("generate email payload nonce: %w", err)
-	}
-	// Binding ciphertext to its delivery ID prevents one row's payload from
-	// being copied into another valid delivery record.
-	ciphertext := queue.aead.Seal(nil, nonce, encoded, deliveryID[:])
 
 	// Delivery state and its transport event commit together. PostgreSQL remains
 	// authoritative even when LISTEN/NOTIFY or Redis is temporarily unavailable.
@@ -151,6 +145,22 @@ func (queue *Queue) insertEvent(
 		return err
 	}
 	return nil
+}
+
+func (queue *Queue) encrypt(deliveryID uuid.UUID, payload Payload) ([]byte, []byte, error) {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return nil, nil, fmt.Errorf("encode email delivery payload: %w", err)
+	}
+	nonce := make([]byte, queue.aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, nil, fmt.Errorf("generate email payload nonce: %w", err)
+	}
+	// Binding ciphertext to its delivery ID prevents one row's payload from
+	// being copied into another valid delivery record.
+	ciphertext := queue.aead.Seal(nil, nonce, encoded, deliveryID[:])
+
+	return ciphertext, nonce, nil
 }
 
 func (queue *Queue) Decrypt(deliveryID uuid.UUID, nonce, ciphertext []byte) (Payload, error) {

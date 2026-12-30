@@ -12,6 +12,24 @@ Returns one active reusable allowance plan and its latest version.
 ### GET /v1/allowance-plans/{planKey}/assignments
 List customer associations blocking allowance plan archival.
 
+### POST /v1/allowance-plans/{planKey}/assignments
+Assigns a version-checked plan to up to 50 selected customers and reports each outcome without replacing existing policies.
+
+### GET /v1/allowance-plans/{planKey}/segments
+List active segments for the plan and their member counts.
+
+### POST /v1/allowance-plans/{planKey}/segments
+Create a named segment for the selected plan version.
+
+### DELETE /v1/allowance-plans/{planKey}/segments/{segmentId}
+Archive an empty segment using its current version.
+
+### GET /v1/allowance-plans/{planKey}/segments/{segmentId}/members
+List current members and whether the segment controls their allowance.
+
+### PUT /v1/allowance-plans/{planKey}/segments/{segmentId}/members
+Add or remove a customer using the current segment and plan versions.
+
 ### GET /v1/allowance-plans/{planKey}/revisions
 List immutable allowance plan revisions from newest to oldest.
 
@@ -70,6 +88,24 @@ Returns one active reusable allowance plan and its latest version.
 
 ### GET /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/assignments
 List customer associations blocking allowance plan archival.
+
+### POST /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/assignments
+Assigns a version-checked plan to up to 50 selected customers and reports each outcome without replacing existing policies.
+
+### GET /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/segments
+List active segments for the plan and their member counts.
+
+### POST /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/segments
+Create a named segment for the selected plan version.
+
+### DELETE /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/segments/{segmentId}
+Archive an empty segment using its current version.
+
+### GET /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/segments/{segmentId}/members
+List current members and whether the segment controls their allowance.
+
+### PUT /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/segments/{segmentId}/members
+Add or remove a customer using the current segment and plan versions.
 
 ### GET /v1/projects/{projectId}/environments/{environment}/allowance-plans/{planKey}/revisions
 List immutable allowance plan revisions from newest to oldest.

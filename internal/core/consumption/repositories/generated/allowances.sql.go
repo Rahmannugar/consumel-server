@@ -36,22 +36,29 @@ func (q *Queries) ActiveAllowanceBalanceForUpdate(ctx context.Context, id uuid.U
 	return i, err
 }
 
-const advanceAllowance = `-- name: AdvanceAllowance :exec
-UPDATE recurring_allowances SET next_period_at=$2,retry_at=now(),retry_attempts=0 WHERE id=$1
+const advanceAllowance = `-- name: AdvanceAllowance :execrows
+UPDATE recurring_allowances
+SET next_period_at=$2,retry_at=now(),retry_attempts=0,renewal_claim_id=NULL
+WHERE id=$1 AND ($3::uuid IS NULL OR
+ (renewal_claim_id=$3 AND retry_at>clock_timestamp()))
 `
 
 type AdvanceAllowanceParams struct {
 	ID           uuid.UUID
 	NextPeriodAt pgtype.Timestamptz
+	ClaimID      pgtype.UUID
 }
 
-func (q *Queries) AdvanceAllowance(ctx context.Context, arg AdvanceAllowanceParams) error {
-	_, err := q.db.Exec(ctx, advanceAllowance, arg.ID, arg.NextPeriodAt)
-	return err
+func (q *Queries) AdvanceAllowance(ctx context.Context, arg AdvanceAllowanceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, advanceAllowance, arg.ID, arg.NextPeriodAt, arg.ClaimID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const allowanceByBalance = `-- name: AllowanceByBalance :one
-SELECT id, balance_id, anchor_at, next_period_at, version, retry_at, retry_attempts, assigned_plan_id FROM recurring_allowances WHERE balance_id=$1
+SELECT id, balance_id, anchor_at, next_period_at, version, retry_at, retry_attempts, assigned_plan_id, renewal_claim_id FROM recurring_allowances WHERE balance_id=$1
 `
 
 func (q *Queries) AllowanceByBalance(ctx context.Context, balanceID uuid.UUID) (RecurringAllowance, error) {
@@ -66,6 +73,7 @@ func (q *Queries) AllowanceByBalance(ctx context.Context, balanceID uuid.UUID) (
 		&i.RetryAt,
 		&i.RetryAttempts,
 		&i.AssignedPlanID,
+		&i.RenewalClaimID,
 	)
 	return i, err
 }
@@ -115,7 +123,7 @@ func (q *Queries) CaptureEntitlementTime(ctx context.Context) (string, error) {
 
 const createAllowance = `-- name: CreateAllowance :one
 INSERT INTO recurring_allowances(id,balance_id,anchor_at,next_period_at,version)
-VALUES($1,$2,$3,$3,1) RETURNING id, balance_id, anchor_at, next_period_at, version, retry_at, retry_attempts, assigned_plan_id
+VALUES($1,$2,$3,$3,1) RETURNING id, balance_id, anchor_at, next_period_at, version, retry_at, retry_attempts, assigned_plan_id, renewal_claim_id
 `
 
 type CreateAllowanceParams struct {
@@ -136,6 +144,7 @@ func (q *Queries) CreateAllowance(ctx context.Context, arg CreateAllowanceParams
 		&i.RetryAt,
 		&i.RetryAttempts,
 		&i.AssignedPlanID,
+		&i.RenewalClaimID,
 	)
 	return i, err
 }
@@ -184,29 +193,47 @@ func (q *Queries) DatabaseTime(ctx context.Context) (pgtype.Timestamptz, error) 
 	return column_1, err
 }
 
-const delayAllowanceRetry = `-- name: DelayAllowanceRetry :exec
-UPDATE recurring_allowances SET retry_at=now()+interval '1 minute',retry_attempts=LEAST(retry_attempts,2147483646)+1 WHERE balance_id=$1
+const delayAllowanceRetry = `-- name: DelayAllowanceRetry :execrows
+UPDATE recurring_allowances
+SET retry_at=clock_timestamp()+interval '1 minute',
+    retry_attempts=LEAST(retry_attempts,2147483646)+1,renewal_claim_id=NULL
+WHERE balance_id=$1 AND renewal_claim_id=$2 AND retry_at>clock_timestamp()
 `
 
-func (q *Queries) DelayAllowanceRetry(ctx context.Context, balanceID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, delayAllowanceRetry, balanceID)
-	return err
+type DelayAllowanceRetryParams struct {
+	BalanceID      uuid.UUID
+	RenewalClaimID pgtype.UUID
+}
+
+func (q *Queries) DelayAllowanceRetry(ctx context.Context, arg DelayAllowanceRetryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, delayAllowanceRetry, arg.BalanceID, arg.RenewalClaimID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const dueAllowanceBalances = `-- name: DueAllowanceBalances :many
-SELECT a.balance_id,a.retry_attempts FROM recurring_allowances a
+WITH due AS (
+SELECT a.id FROM recurring_allowances a
 JOIN balances b ON b.id=a.balance_id
 JOIN project_environment_meters m ON m.project_environment_id=b.project_environment_id AND m.meter_id=b.meter_id AND m.archived_at IS NULL
 JOIN project_environments e ON e.id=b.project_environment_id
 JOIN projects p ON p.id=e.project_id
 JOIN organizations o ON o.id=p.organization_id AND o.deleted_at IS NULL AND o.suspended_at IS NULL
 WHERE a.next_period_at<=now() AND a.retry_at<=now()
-ORDER BY a.next_period_at,a.id LIMIT $1
+ORDER BY a.next_period_at,a.id LIMIT $1 FOR UPDATE OF a SKIP LOCKED
+)
+UPDATE recurring_allowances AS claim
+SET renewal_claim_id=gen_random_uuid(),retry_at=clock_timestamp()+interval '10 seconds'
+FROM due WHERE claim.id=due.id
+RETURNING claim.balance_id,claim.retry_attempts,claim.renewal_claim_id
 `
 
 type DueAllowanceBalancesRow struct {
-	BalanceID     uuid.UUID
-	RetryAttempts int32
+	BalanceID      uuid.UUID
+	RetryAttempts  int32
+	RenewalClaimID pgtype.UUID
 }
 
 func (q *Queries) DueAllowanceBalances(ctx context.Context, limit int32) ([]DueAllowanceBalancesRow, error) {
@@ -218,7 +245,7 @@ func (q *Queries) DueAllowanceBalances(ctx context.Context, limit int32) ([]DueA
 	var items []DueAllowanceBalancesRow
 	for rows.Next() {
 		var i DueAllowanceBalancesRow
-		if err := rows.Scan(&i.BalanceID, &i.RetryAttempts); err != nil {
+		if err := rows.Scan(&i.BalanceID, &i.RetryAttempts, &i.RenewalClaimID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -283,8 +310,26 @@ func (q *Queries) EffectiveAllowanceRevision(ctx context.Context, arg EffectiveA
 	return i, err
 }
 
+const heartbeatAllowanceRenewal = `-- name: HeartbeatAllowanceRenewal :execrows
+UPDATE recurring_allowances SET retry_at=clock_timestamp()+interval '10 seconds'
+WHERE balance_id=$1 AND renewal_claim_id=$2 AND retry_at>clock_timestamp()
+`
+
+type HeartbeatAllowanceRenewalParams struct {
+	BalanceID      uuid.UUID
+	RenewalClaimID pgtype.UUID
+}
+
+func (q *Queries) HeartbeatAllowanceRenewal(ctx context.Context, arg HeartbeatAllowanceRenewalParams) (int64, error) {
+	result, err := q.db.Exec(ctx, heartbeatAllowanceRenewal, arg.BalanceID, arg.RenewalClaimID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const incrementAllowanceVersion = `-- name: IncrementAllowanceVersion :one
-UPDATE recurring_allowances SET version=version+1 WHERE id=$1 AND version=$2 RETURNING id, balance_id, anchor_at, next_period_at, version, retry_at, retry_attempts, assigned_plan_id
+UPDATE recurring_allowances SET version=version+1 WHERE id=$1 AND version=$2 RETURNING id, balance_id, anchor_at, next_period_at, version, retry_at, retry_attempts, assigned_plan_id, renewal_claim_id
 `
 
 type IncrementAllowanceVersionParams struct {
@@ -304,6 +349,7 @@ func (q *Queries) IncrementAllowanceVersion(ctx context.Context, arg IncrementAl
 		&i.RetryAt,
 		&i.RetryAttempts,
 		&i.AssignedPlanID,
+		&i.RenewalClaimID,
 	)
 	return i, err
 }

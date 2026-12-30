@@ -169,6 +169,13 @@ func (r *AllowancePlanRepository) Archive(ctx context.Context, env uuid.UUID, ke
 	if len(assignments) != 0 {
 		return models.ErrAllowancePlanInUse
 	}
+	var hasSegments bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM allowance_segments WHERE plan_id=$1 AND archived_at IS NULL)`, p.ID).Scan(&hasSegments); err != nil {
+		return err
+	}
+	if hasSegments {
+		return models.ErrAllowancePlanInUse
+	}
 	if err = q.ArchiveAllowancePlan(ctx, p.ID); err != nil {
 		return err
 	}

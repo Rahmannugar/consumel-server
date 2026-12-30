@@ -39,21 +39,37 @@ VALUES($1,$2,'recurring_allowance',$3,$3,$4) RETURNING *;
 INSERT INTO allowance_periods(allowance_id,period_start,period_end,revision,quantity,carried_quantity,skipped_periods,grant_id,plan_id,plan_version)
 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10);
 
--- name: AdvanceAllowance :exec
-UPDATE recurring_allowances SET next_period_at=$2,retry_at=now(),retry_attempts=0 WHERE id=$1;
+-- name: AdvanceAllowance :execrows
+UPDATE recurring_allowances
+SET next_period_at=$2,retry_at=now(),retry_attempts=0,renewal_claim_id=NULL
+WHERE id=$1 AND (sqlc.narg(claim_id)::uuid IS NULL OR
+ (renewal_claim_id=sqlc.narg(claim_id) AND retry_at>clock_timestamp()));
 
 -- name: DueAllowanceBalances :many
-SELECT a.balance_id,a.retry_attempts FROM recurring_allowances a
+WITH due AS (
+SELECT a.id FROM recurring_allowances a
 JOIN balances b ON b.id=a.balance_id
 JOIN project_environment_meters m ON m.project_environment_id=b.project_environment_id AND m.meter_id=b.meter_id AND m.archived_at IS NULL
 JOIN project_environments e ON e.id=b.project_environment_id
 JOIN projects p ON p.id=e.project_id
 JOIN organizations o ON o.id=p.organization_id AND o.deleted_at IS NULL AND o.suspended_at IS NULL
 WHERE a.next_period_at<=now() AND a.retry_at<=now()
-ORDER BY a.next_period_at,a.id LIMIT $1;
+ORDER BY a.next_period_at,a.id LIMIT $1 FOR UPDATE OF a SKIP LOCKED
+)
+UPDATE recurring_allowances AS claim
+SET renewal_claim_id=gen_random_uuid(),retry_at=clock_timestamp()+interval '10 seconds'
+FROM due WHERE claim.id=due.id
+RETURNING claim.balance_id,claim.retry_attempts,claim.renewal_claim_id;
 
--- name: DelayAllowanceRetry :exec
-UPDATE recurring_allowances SET retry_at=now()+interval '1 minute',retry_attempts=LEAST(retry_attempts,2147483646)+1 WHERE balance_id=$1;
+-- name: HeartbeatAllowanceRenewal :execrows
+UPDATE recurring_allowances SET retry_at=clock_timestamp()+interval '10 seconds'
+WHERE balance_id=$1 AND renewal_claim_id=$2 AND retry_at>clock_timestamp();
+
+-- name: DelayAllowanceRetry :execrows
+UPDATE recurring_allowances
+SET retry_at=clock_timestamp()+interval '1 minute',
+    retry_attempts=LEAST(retry_attempts,2147483646)+1,renewal_claim_id=NULL
+WHERE balance_id=$1 AND renewal_claim_id=$2 AND retry_at>clock_timestamp();
 
 -- name: CustomerAllowanceBalances :many
 SELECT b.id FROM balances b JOIN customers c ON c.id=b.customer_id

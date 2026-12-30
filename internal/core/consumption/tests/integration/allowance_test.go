@@ -298,3 +298,74 @@ func TestCustomScheduleChangeRecoversConcurrentRenewal(t *testing.T) {
 		t.Fatalf("anchor drift=%#v,%v", same, err)
 	}
 }
+
+func TestAllowanceClaimExpiryAndLazyRecovery(t *testing.T) {
+	pool := testdb.OpenMigratedDatabase(t)
+	f := createBalanceFixture(t, pool)
+	ctx := t.Context()
+	repo := consumptionrepositories.NewAllowanceRepository(pool)
+	source := consumptionmodels.BalanceMutationSource{Type: consumptionmodels.BalanceSourceDashboardUser, ActorID: allowanceOwner(t, pool)}
+	anchor := time.Date(time.Now().Year(), time.Now().Month()-6, 1, 0, 0, 0, 0, time.UTC)
+	policy, err := consumptionservices.NewAllowanceService(repo).Save(ctx, f.sandboxID, f.customerID, f.meterKey, source, consumptionmodels.AllowanceRequest{StartsAt: anchor, Quantity: 100, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	moveAllowanceIntoPast(t, pool, policy.ID, anchor, 1)
+	claim := func() consumptionmodels.AllowanceWork {
+		t.Helper()
+		items, e := repo.Due(ctx, 2)
+		if e != nil || len(items) != 1 || items[0].ClaimID == uuid.Nil {
+			t.Fatalf("claim = %#v, %v", items, e)
+		}
+		return items[0]
+	}
+	first := claim()
+	if _, err = pool.Exec(ctx, "UPDATE recurring_allowances SET retry_at=now()+interval '3 seconds' WHERE id=$1", policy.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = repo.Heartbeat(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	var extended bool
+	if err = pool.QueryRow(ctx, "SELECT retry_at>now()+interval '5 seconds' FROM recurring_allowances WHERE id=$1", policy.ID).Scan(&extended); err != nil || !extended {
+		t.Fatalf("heartbeat extended: %v, %v", extended, err)
+	}
+	if duplicate, e := repo.Due(ctx, 2); e != nil || len(duplicate) != 0 {
+		t.Fatalf("live claim duplicated: %v, %v", duplicate, e)
+	}
+
+	// Expired ownership cannot be revived, even before another worker takes over.
+	if _, err = pool.Exec(ctx, "UPDATE recurring_allowances SET retry_at=now()-interval '1 second' WHERE id=$1", policy.ID); err != nil {
+		t.Fatal(err)
+	}
+	checkLost := func(e error) {
+		t.Helper()
+		if !errors.Is(e, consumptionmodels.ErrRenewalClaimLost) {
+			t.Fatalf("ownership was not fenced: %v", e)
+		}
+	}
+	checkLost(repo.Heartbeat(ctx, first))
+	checkLost(repo.RenewClaim(ctx, first))
+	second := claim()
+	checkLost(repo.RetryLater(ctx, first))
+	checkLost(repo.RenewClaim(ctx, first))
+	if err = repo.RenewClaim(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	checkLost(repo.RetryLater(ctx, second))
+
+	// A synchronous read can finish the claimed job before the worker reaches it.
+	moveAllowanceIntoPast(t, pool, policy.ID, anchor, 1)
+	third := claim()
+	if _, err = repo.Get(ctx, f.sandboxID, f.customerID, f.meterKey); err != nil {
+		t.Fatal(err)
+	}
+	if err = repo.RenewClaim(ctx, third); err != nil {
+		t.Fatal(err)
+	}
+	checkLost(repo.RetryLater(ctx, third))
+	var count int
+	if err = pool.QueryRow(ctx, "SELECT count(*) FROM outbox_events WHERE aggregate_id=$1 AND event_type='allowance.period.recorded.v1'", policy.ID).Scan(&count); err != nil || count != 3 {
+		t.Fatalf("issued periods = %d, %v", count, err)
+	}
+}

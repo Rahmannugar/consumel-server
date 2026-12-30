@@ -13,7 +13,6 @@ import (
 	onboardingtemplates "github.com/Rahmannugar/consumel-server/internal/onboarding/templates"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"go.opentelemetry.io/otel"
@@ -80,15 +79,20 @@ func (consumer *Consumer) Run(ctx context.Context) error {
 
 	group, groupContext := errgroup.WithContext(ctx)
 	messages := make(chan redis.XMessage)
+	available := make(chan struct{}, consumer.concurrency)
+	for range consumer.concurrency {
+		available <- struct{}{}
+	}
 	group.Go(func() error {
 		defer close(messages)
-		consumer.read(groupContext, messages)
+		consumer.read(groupContext, messages, available)
 		return nil
 	})
 	for range consumer.concurrency {
 		group.Go(func() error {
 			for message := range messages {
 				consumer.process(groupContext, message)
+				available <- struct{}{}
 			}
 			return nil
 		})
@@ -96,12 +100,17 @@ func (consumer *Consumer) Run(ctx context.Context) error {
 	return group.Wait()
 }
 
-func (consumer *Consumer) read(ctx context.Context, messages chan<- redis.XMessage) {
+// Only the reader reserves capacity. Slots can become available while Redis
+// blocks, but the number of available slots cannot fall below the snapshot.
+func (consumer *Consumer) read(ctx context.Context, messages chan<- redis.XMessage, available chan struct{}) {
 	for ctx.Err() == nil {
-		consumer.reclaim(ctx, messages)
+		consumer.reclaim(ctx, messages, available)
+		if !waitForSlot(ctx, available) {
+			return
+		}
 		streams, err := consumer.redis.XReadGroup(ctx, &redis.XReadGroupArgs{
 			Group: emailConsumerGroup, Consumer: consumer.name,
-			Streams: []string{events.StreamName, ">"}, Count: int64(consumer.concurrency), Block: readBlock,
+			Streams: []string{events.StreamName, ">"}, Count: int64(len(available)), Block: readBlock,
 		}).Result()
 		if errors.Is(err, redis.Nil) || errors.Is(err, context.Canceled) {
 			continue
@@ -113,7 +122,7 @@ func (consumer *Consumer) read(ctx context.Context, messages chan<- redis.XMessa
 		}
 		for _, stream := range streams {
 			for _, message := range stream.Messages {
-				if !sendMessage(ctx, messages, message) {
+				if !sendMessage(ctx, messages, message, available) {
 					return
 				}
 			}
@@ -121,12 +130,25 @@ func (consumer *Consumer) read(ctx context.Context, messages chan<- redis.XMessa
 	}
 }
 
-func (consumer *Consumer) reclaim(ctx context.Context, messages chan<- redis.XMessage) {
+func waitForSlot(ctx context.Context, available chan struct{}) bool {
+	select {
+	case <-available:
+		available <- struct{}{}
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (consumer *Consumer) reclaim(ctx context.Context, messages chan<- redis.XMessage, available chan struct{}) {
 	start := "0-0"
 	for ctx.Err() == nil {
+		if !waitForSlot(ctx, available) {
+			return
+		}
 		claimed, next, err := consumer.redis.XAutoClaim(ctx, &redis.XAutoClaimArgs{
 			Stream: events.StreamName, Group: emailConsumerGroup, Consumer: consumer.name,
-			MinIdle: claimIdle, Start: start, Count: int64(consumer.concurrency),
+			MinIdle: claimIdle, Start: start, Count: int64(len(available)),
 		}).Result()
 		if err != nil {
 			if !errors.Is(err, redis.Nil) && !errors.Is(err, context.Canceled) {
@@ -136,7 +158,7 @@ func (consumer *Consumer) reclaim(ctx context.Context, messages chan<- redis.XMe
 			return
 		}
 		for _, message := range claimed {
-			if !sendMessage(ctx, messages, message) {
+			if !sendMessage(ctx, messages, message, available) {
 				return
 			}
 		}
@@ -147,7 +169,8 @@ func (consumer *Consumer) reclaim(ctx context.Context, messages chan<- redis.XMe
 	}
 }
 
-func sendMessage(ctx context.Context, messages chan<- redis.XMessage, message redis.XMessage) bool {
+func sendMessage(ctx context.Context, messages chan<- redis.XMessage, message redis.XMessage, available <-chan struct{}) bool {
+	<-available
 	select {
 	case messages <- message:
 		return true
@@ -179,7 +202,9 @@ func (consumer *Consumer) process(ctx context.Context, message redis.XMessage) {
 	)
 	defer span.End()
 
-	delivery, claim, err := consumer.claim(ctx, event.AggregateID)
+	claimCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	delivery, claim, err := consumer.claim(claimCtx, event.AggregateID)
+	cancel()
 	if err != nil {
 		span.RecordError(err)
 		consumer.logger.ErrorContext(ctx, "Could not claim email delivery",
@@ -201,27 +226,23 @@ func (consumer *Consumer) process(ctx context.Context, message redis.XMessage) {
 		"message_id", message.ID, "event_id", event.ID,
 		"delivery_id", delivery.ID, "attempt", delivery.Attempts)
 
-	payload, err := consumer.queue.Decrypt(delivery.ID, delivery.Nonce, delivery.Ciphertext)
-	if err != nil {
-		consumer.finishFailure(ctx, span, message, event, delivery, err, false, 0, started)
+	providerID, err := consumer.sendWithHeartbeat(ctx, delivery)
+	if errors.Is(err, errLeaseLost) || ctx.Err() != nil {
+		// Leave the pending entry for recovery. A stale owner cannot
+		// acknowledge or checkpoint a replacement worker's attempt.
+		consumer.logger.WarnContext(ctx, "Email delivery interrupted",
+			"event", "email.delivery.interrupted", "operation", "email.delivery.send",
+			"delivery_id", delivery.ID, "attempt", delivery.Attempts, "duration_ms", time.Since(started).Milliseconds(),
+			"error", err)
 		return
 	}
-	rendered, err := render(delivery.Template, payload, time.Now().UTC())
+	ctx, cancelCheckpoint := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelCheckpoint()
 	if err != nil {
-		consumer.finishFailure(ctx, span, message, event, delivery, err, false, 0, started)
-		return
-	}
-	providerID, err := consumer.sender.Send(
-		ctx, payload.Recipient, rendered.Subject, rendered.Text, rendered.HTML,
-		// Resend retains idempotency keys for 24 hours, which covers this
-		// authentication-email delivery's complete retry window.
-		"email-delivery/"+delivery.ID.String(),
-	)
-	if err != nil {
-		if ctx.Err() != nil {
-			return
-		}
 		retryable, retryAfter := sendFailurePolicy(err)
+		if errors.Is(err, context.DeadlineExceeded) {
+			retryable = true
+		}
 		consumer.finishFailure(ctx, span, message, event, delivery, err, retryable, retryAfter, started)
 		return
 	}
@@ -303,35 +324,46 @@ func (consumer *Consumer) claim(ctx context.Context, id uuid.UUID) (delivery, cl
 	defer func() { _ = tx.Rollback(ctx) }()
 	var item delivery
 	var status string
-	var startedAt *time.Time
+	var heartbeat *time.Time
+	var hasReceipt bool
+	var now time.Time
 	var nextAttemptAt time.Time
-	err = tx.QueryRow(ctx, `SELECT id, template, encrypted_payload, payload_nonce, expires_at,
-		status, attempts, processing_started_at, next_attempt_at
+	// Bound ambiguous replays to the provider's idempotency window.
+	err = tx.QueryRow(ctx, `SELECT id, template, encrypted_payload, payload_nonce,
+		least(expires_at, created_at + interval '24 hours'),
+		status, attempts, coalesce(processing_heartbeat_at, processing_started_at), next_attempt_at,
+		coalesce(provider_message_id, '') <> '', clock_timestamp()
 		FROM email_deliveries WHERE id = $1 FOR UPDATE`, id,
 	).Scan(&item.ID, &item.Template, &item.Ciphertext, &item.Nonce, &item.ExpiresAt,
-		&status, &item.Attempts, &startedAt, &nextAttemptAt)
+		&status, &item.Attempts, &heartbeat, &nextAttemptAt, &hasReceipt, &now)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return delivery{}, claimTerminal, tx.Commit(ctx)
 	}
 	if err != nil {
 		return delivery{}, claimUnavailable, err
 	}
-	now := time.Now().UTC()
-	if !now.Before(item.ExpiresAt) {
+	// A late Redis copy must never turn an already delivered email into
+	// an expired one. A persisted provider receipt also settles an interrupted send.
+	if status == "delivered" || status == "failed" || status == "expired" {
+		return item, claimTerminal, tx.Commit(ctx)
+	}
+	if hasReceipt || !now.Before(item.ExpiresAt) {
+		outcome := "expired"
+		if hasReceipt {
+			outcome = "delivered"
+		}
 		_, err = tx.Exec(ctx, `UPDATE email_deliveries SET
-			status = 'expired', processing_started_at = NULL, processing_claim_id = NULL,
-			encrypted_payload = '\x00'::bytea,
+			status = $2, processing_started_at = NULL, processing_heartbeat_at = NULL, processing_claim_id = NULL,
+			delivered_at = CASE WHEN $2 = 'delivered' THEN coalesce(delivered_at, now()) END,
+			encrypted_payload = '\x00'::bytea, last_error = NULL,
 			payload_nonce = decode('000000000000000000000000', 'hex'), updated_at = now()
-			WHERE id = $1`, id)
+			WHERE id = $1`, id, outcome)
 		if err != nil {
 			return delivery{}, claimUnavailable, err
 		}
 		return item, claimTerminal, tx.Commit(ctx)
 	}
-	if status == "delivered" || status == "failed" || status == "expired" {
-		return item, claimTerminal, tx.Commit(ctx)
-	}
-	if status == "processing" && startedAt != nil && startedAt.Add(processingLease).After(now) {
+	if status == "processing" && heartbeat != nil && heartbeat.Add(processingLease).After(now) {
 		return item, claimUnavailable, tx.Commit(ctx)
 	}
 	if status == "retrying" && nextAttemptAt.After(now) {
@@ -339,10 +371,14 @@ func (consumer *Consumer) claim(ctx context.Context, id uuid.UUID) (delivery, cl
 		// of the completed earlier attempt.
 		return item, claimSuperseded, tx.Commit(ctx)
 	}
-	item.Attempts++
+	// A crashed worker left the previous provider request unresolved.
+	// Replay that same attempt even when it was the final one.
+	if status != "processing" || item.Attempts == 0 {
+		item.Attempts++
+	}
 	item.ClaimID = uuid.New()
 	_, err = tx.Exec(ctx, `UPDATE email_deliveries SET
-		status = 'processing', attempts = $2, processing_started_at = now(),
+		status = 'processing', attempts = $2, processing_started_at = statement_timestamp(), processing_heartbeat_at = statement_timestamp(),
 		processing_claim_id = $3, updated_at = now()
 		WHERE id = $1`, id, item.Attempts, item.ClaimID)
 	if err != nil {
@@ -354,12 +390,13 @@ func (consumer *Consumer) claim(ctx context.Context, id uuid.UUID) (delivery, cl
 func (consumer *Consumer) markDelivered(ctx context.Context, item delivery, providerID string) (bool, error) {
 	tag, err := consumer.pool.Exec(ctx, `UPDATE email_deliveries SET
 		status = 'delivered', delivered_at = now(), provider_message_id = $3,
-		processing_started_at = NULL, processing_claim_id = NULL,
+		processing_started_at = NULL, processing_heartbeat_at = NULL, processing_claim_id = NULL,
 		encrypted_payload = '\x00'::bytea,
 		payload_nonce = decode('000000000000000000000000', 'hex'),
 		last_error = NULL, updated_at = now()
-		WHERE id = $1 AND processing_claim_id = $2 AND status = 'processing'`,
-		item.ID, item.ClaimID, providerID)
+		WHERE id = $1 AND processing_claim_id = $2 AND status = 'processing'
+		AND processing_heartbeat_at > clock_timestamp() - $4::interval`,
+		item.ID, item.ClaimID, providerID, processingLease)
 	return tag.RowsAffected() == 1, err
 }
 
@@ -378,7 +415,9 @@ func (consumer *Consumer) recordFailure(
 	nextAttemptAt := now.Add(delay)
 	terminal = !retryable || item.Attempts >= maximumAttempts || !nextAttemptAt.Before(item.ExpiresAt)
 	status := "retrying"
-	if terminal {
+	if !now.Before(item.ExpiresAt) {
+		status = "expired"
+	} else if terminal {
 		status = "failed"
 	}
 	message := deliveryError.Error()
@@ -391,22 +430,14 @@ func (consumer *Consumer) recordFailure(
 		return terminal, false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var tag pgconn.CommandTag
-	if terminal {
-		tag, err = tx.Exec(ctx, `UPDATE email_deliveries SET
-			status = $3, processing_started_at = NULL, processing_claim_id = NULL,
-			next_attempt_at = $4, last_error = $5,
-			encrypted_payload = '\x00'::bytea,
-			payload_nonce = decode('000000000000000000000000', 'hex'), updated_at = now()
-			WHERE id = $1 AND processing_claim_id = $2 AND status = 'processing'`,
-			item.ID, item.ClaimID, status, nextAttemptAt, message)
-	} else {
-		tag, err = tx.Exec(ctx, `UPDATE email_deliveries SET
-			status = $3, processing_started_at = NULL, processing_claim_id = NULL,
-			next_attempt_at = $4, last_error = $5, updated_at = now()
-			WHERE id = $1 AND processing_claim_id = $2 AND status = 'processing'`,
-			item.ID, item.ClaimID, status, nextAttemptAt, message)
-	}
+	tag, err := tx.Exec(ctx, `UPDATE email_deliveries SET
+		status = $3, processing_started_at = NULL, processing_heartbeat_at = NULL, processing_claim_id = NULL,
+		next_attempt_at = $4, last_error = $5, updated_at = now(),
+		encrypted_payload = CASE WHEN $7 THEN '\x00'::bytea ELSE encrypted_payload END,
+		payload_nonce = CASE WHEN $7 THEN decode('000000000000000000000000', 'hex') ELSE payload_nonce END
+		WHERE id = $1 AND processing_claim_id = $2 AND status = 'processing'
+		AND processing_heartbeat_at > clock_timestamp() - $6::interval`,
+		item.ID, item.ClaimID, status, nextAttemptAt, message, processingLease, terminal)
 	if err != nil {
 		return terminal, false, err
 	}

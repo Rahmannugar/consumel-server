@@ -9,6 +9,7 @@ import (
 )
 
 var (
+	ErrRenewalClaimLost       = errors.New("allowance renewal claim lost")
 	ErrAllowanceInvalid       = errors.New("invalid recurring allowance")
 	ErrAllowanceNotFound      = errors.New("recurring allowance not found")
 	ErrAllowanceCursorInvalid = errors.New("invalid allowance cursor")
@@ -92,6 +93,7 @@ func AdvanceCarry(remaining, quantity, cap int64, periods int64) int64 {
 }
 
 type AllowanceWork struct {
+	ClaimID   uuid.UUID
 	BalanceID uuid.UUID
 	Attempt   int
 }

@@ -40,8 +40,11 @@ under the balance lock. Period identity prevents duplicate issuance across
 workers and request recovery. The entitlement clock is captured after locking,
 so waiters cannot spend expired units already carried into another period.
 
-The worker renews due policies with bounded capacity. Consume and balance
-mutations also reconcile due periods without depending on worker availability.
+Scheduled renewal claims carry a unique ID and use the retry time as a
+renewable deadline. An expired claim cannot advance the period or schedule
+another retry. Failed advancement rolls back issuance in the same transaction.
+Consume and balance mutations also reconcile due periods without depending
+on worker availability.
 Missed-period recovery calculates capped carry without an outage-sized loop and
 makes only the current period spendable. Failures roll back issuance together;
 exact reductions remain a recovery path when pending issuance would overflow.
@@ -66,8 +69,21 @@ retained associations and current or pending inherited sources. Archive checks
 for blockers under the plan write lock and keeps the key reserved. Reusing
 historical settings publishes a new revision through the normal version check.
 
-V1 recurring schedules use UTC only. Subscription-period alignment, wider
-segment assignment, and organization billing periods remain separate work.
+Bulk assignment validates the selection first, then locks and commits each
+customer independently. Under the balance and plan locks it checks the plan
+version and protects existing policies. Replays report customers already
+following the plan without creating another period.
+
+A named segment belongs to a plan. A membership records the allowance version
+it created. Only one membership may be active for a balance. Changes check the
+segment and plan versions and commit membership and allowance revisions
+together. Leaving schedules a disabled direct revision for the next renewal
+only if the joining revision still owns the policy. Rejoining can replace that
+specific stop. Any intervening customer edit takes precedence. Active segments
+block plan archival until their members leave and the segments are archived.
+
+V1 recurring schedules use UTC only. Subscription-period alignment and
+organization billing periods remain separate work.
 Consumel organization-plan operation allowances belong to organization billing.
 
 ## Reads and operational visibility

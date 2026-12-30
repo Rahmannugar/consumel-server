@@ -18,6 +18,7 @@ import (
 	"github.com/Rahmannugar/consumel-server/internal/infra/database"
 	"github.com/Rahmannugar/consumel-server/internal/infra/emaildelivery"
 	"github.com/Rahmannugar/consumel-server/internal/infra/events"
+	"github.com/Rahmannugar/consumel-server/internal/infra/retention"
 	"github.com/Rahmannugar/consumel-server/internal/infra/telemetry"
 	"github.com/google/uuid"
 )
@@ -30,8 +31,8 @@ const (
 	// Email calls are slow external I/O; ten slots keep one V1 worker busy
 	// while the Resend client independently enforces provider request pacing.
 	emailConcurrency = 10
-	// Redis publication is shorter I/O and can safely use a wider pool than
-	// provider delivery without increasing the PostgreSQL claim batch.
+	// Each relay claim covers one wave of Redis publications. Short Redis
+	// calls allow more concurrent slots than provider-backed email sends.
 	outboxConcurrency = 20
 	// Worker jobs share the database pool and release connections during external I/O.
 	databasePoolDefault int32 = 30
@@ -128,13 +129,19 @@ func run() (runError error) {
 		return fmt.Errorf("configure allowance telemetry: %w", err)
 	}
 	allowanceWorker := consumptionjobs.NewAllowanceWorker(consumptionrepositories.NewAllowanceRepository(databasePool), allowanceObserver, logger)
+	retentionObserver, err := telemetryRuntime.NewJobObserver("worker.retention")
+	if err != nil {
+		return fmt.Errorf("configure retention telemetry: %w", err)
+	}
+	cleanup := retention.New(databasePool, retentionObserver, logger)
 	signalContext, stopSignals := signal.NotifyContext(
 		context.Background(), syscall.SIGINT, syscall.SIGTERM,
 	)
 	defer stopSignals()
 	workerContext, stopWorkers := context.WithCancel(signalContext)
 	defer stopWorkers()
-	results := make(chan workerResult, 3)
+	results := make(chan workerResult, 4)
+	go func() { results <- workerResult{name: "worker-retention", err: cleanup.Run(workerContext)} }()
 	go func() { results <- workerResult{name: "outbox-relay", err: relay.Run(workerContext)} }()
 	go func() { results <- workerResult{name: "email-deliveries", err: emailConsumer.Run(workerContext)} }()
 
@@ -156,7 +163,7 @@ func run() (runError error) {
 
 	shutdownTimer := time.NewTimer(shutdownTimeout)
 	defer shutdownTimer.Stop()
-	for completed < 3 {
+	for completed < cap(results) {
 		select {
 		case result := <-results:
 			completed++

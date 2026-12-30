@@ -128,4 +128,5 @@ type RecurringAllowance struct {
 	RetryAt        pgtype.Timestamptz
 	RetryAttempts  int32
 	AssignedPlanID pgtype.UUID
+	RenewalClaimID pgtype.UUID
 }
