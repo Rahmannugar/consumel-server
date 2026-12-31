@@ -47,7 +47,11 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
 	if err := run(); err != nil {
-		logger.Error("worker stopped", "error", err)
+		if len(os.Args) > 1 {
+			slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("Worker command failed", "error", err)
+		} else {
+			logger.Error("worker stopped", "error", err)
+		}
 		os.Exit(1)
 	}
 }
@@ -69,6 +73,12 @@ func run() (runError error) {
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if err := telemetryRuntime.Shutdown(ctx); err != nil {
+			// Exporter failure cannot change a committed repair into a failed
+			// command. Keep the diagnostic separate from the JSON report.
+			if len(os.Args) > 1 {
+				slog.New(slog.NewJSONHandler(os.Stderr, nil)).Warn("Worker command telemetry export failed", "error", err)
+				return
+			}
 			runError = errors.Join(runError, fmt.Errorf("shutdown telemetry: %w", err))
 		}
 	}()
@@ -81,6 +91,11 @@ func run() (runError error) {
 	}
 	defer databasePool.Close()
 
+	// Operator commands query PostgreSQL without starting consumers or
+	// requiring a healthy Redis connection during incident investigation.
+	if len(os.Args) > 1 {
+		return runJobCommand(os.Args[1:], databasePool, logger)
+	}
 	redisClient, err := cache.Open(cfg.Redis.URL)
 	if err != nil {
 		return fmt.Errorf("connect Redis: %w", err)

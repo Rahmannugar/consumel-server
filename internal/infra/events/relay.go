@@ -23,7 +23,7 @@ const (
 	publishBatchTimeout   = time.Minute
 	leaseQueryTimeout     = 5 * time.Second
 	defaultPollInterval   = 5 * time.Second
-	defaultPublishLease   = 30 * time.Second
+	PublishLease          = 30 * time.Second
 	streamMaximumLength   = 50_000
 	maximumPublishError   = 1000
 	listenerRetryInitial  = 250 * time.Millisecond
@@ -52,7 +52,7 @@ func NewRelay(
 	}
 	return &Relay{
 		pool: pool, redis: redisClient, logger: logger,
-		pollInterval: defaultPollInterval, publishLease: defaultPublishLease,
+		pollInterval: defaultPollInterval, publishLease: PublishLease,
 		batchSize: min(maximumRelayBatchSize, concurrency),
 	}, nil
 }

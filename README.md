@@ -19,7 +19,7 @@ and the remaining V1 surfaces follow in their connected implementation slices.
 - Koanf
 - PostgreSQL with pgx
 - Redis
-- Authlier v0.5.0
+- Authlier v0.5.1
 - Resend
 - OpenTelemetry
 - Tern and sqlc
@@ -115,3 +115,49 @@ task generate
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE).
+
+## Inspecting worker jobs
+
+Use the worker runtime configuration on a trusted operator host after applying
+migration 027. These one-shot commands use PostgreSQL and do not start
+consumers. They can run while Redis is unreachable.
+
+```sh
+go run ./cmd/worker jobs list outbox
+go run ./cmd/worker jobs list email
+go run ./cmd/worker jobs list allowance
+go run ./cmd/worker jobs show email "$DELIVERY_ID"
+```
+
+Each list returns up to 50 records. Check `truncated` before interpreting a
+snapshot. Use `show` with the job kind and UUID from logs for a targeted lookup.
+
+| Kind | ID | List and counter |
+| --- | --- | --- |
+| outbox | Event ID | Oldest unpublished events by availability, with checkpointed publication attempts |
+| email | Delivery ID | Pending, processing, retrying and failed rows by oldest update, with delivery attempts |
+| allowance | Balance ID | Due renewals in active scope by oldest period, with retries for the current period |
+
+A lease expiry permits takeover. Check the next scan before intervening.
+A retry time in the future means the worker is waiting for backoff. An empty
+list describes only the matching durable rows. It cannot prove worker health.
+Finished publications and terminal email records expire from inspection after
+the seven-day retention window.
+
+### Recover an interrupted email dispatch
+
+If an email remains due after a stream outage, inspect the delivery ID and
+check worker logs. If dispatch appears lost, request another handoff.
+
+```sh
+go run ./cmd/worker jobs recover email "$DELIVERY_ID"
+```
+
+The command refuses an active lease, a future retry, an expired delivery,
+a recorded receipt, terminal state, an unpublished event or publication in
+the last minute. A queued result confirms only the outbox write. Verify the
+delivery again after the relay and consumer resume. After an uncertain result,
+inspect the delivery and its publication before retrying. Never reset attempt
+counts or clear claims manually. For expired or failed authentication mail,
+start a fresh user-requested flow. Allowance renewals and outbox publications
+recover through their normal scans.

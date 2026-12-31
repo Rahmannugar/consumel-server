@@ -41,6 +41,10 @@ result. Recovery checks the Redis publication receipt and stream entry, the
 email outcome and provider ID, or the allowance period under the balance
 lock. An uncertain email send reuses its encrypted rendering and provider key.
 
+[Worker inspection](internal/infra/jobops/ARCHITECTURE.md) reads durable
+job state and supports guarded email dispatch recovery through the worker
+executable. No customer endpoint exposes platform jobs.
+
 Cleanup deletes published outbox events and terminal email jobs in bounded
 transactions seven days after publication and terminal update respectively.
 Busy rows wait for a later sweep. Allowance periods remain business history.

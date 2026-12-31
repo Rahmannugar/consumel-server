@@ -120,10 +120,10 @@ func (queue *Queue) EnqueueTx(
 	); err != nil {
 		return fmt.Errorf("insert email delivery: %w", err)
 	}
-	return queue.insertEvent(ctx, tx, deliveryID, time.Now().UTC())
+	return insertEvent(ctx, tx, deliveryID, time.Now().UTC())
 }
 
-func (queue *Queue) insertEvent(
+func insertEvent(
 	ctx context.Context,
 	tx pgx.Tx,
 	deliveryID uuid.UUID,

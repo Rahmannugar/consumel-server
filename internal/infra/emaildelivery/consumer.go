@@ -25,7 +25,7 @@ const (
 	emailConsumerGroup = "email-deliveries"
 	maximumAttempts    = 5
 	claimIdle          = 30 * time.Second
-	processingLease    = 30 * time.Second
+	ProcessingLease    = 30 * time.Second
 	readBlock          = 5 * time.Second
 	maximumRetryDelay  = 5 * time.Minute
 	maximumErrorLength = 1000
@@ -363,7 +363,7 @@ func (consumer *Consumer) claim(ctx context.Context, id uuid.UUID) (delivery, cl
 		}
 		return item, claimTerminal, tx.Commit(ctx)
 	}
-	if status == "processing" && heartbeat != nil && heartbeat.Add(processingLease).After(now) {
+	if status == "processing" && heartbeat != nil && heartbeat.Add(ProcessingLease).After(now) {
 		return item, claimUnavailable, tx.Commit(ctx)
 	}
 	if status == "retrying" && nextAttemptAt.After(now) {
@@ -396,7 +396,7 @@ func (consumer *Consumer) markDelivered(ctx context.Context, item delivery, prov
 		last_error = NULL, updated_at = now()
 		WHERE id = $1 AND processing_claim_id = $2 AND status = 'processing'
 		AND processing_heartbeat_at > clock_timestamp() - $4::interval`,
-		item.ID, item.ClaimID, providerID, processingLease)
+		item.ID, item.ClaimID, providerID, ProcessingLease)
 	return tag.RowsAffected() == 1, err
 }
 
@@ -437,7 +437,7 @@ func (consumer *Consumer) recordFailure(
 		payload_nonce = CASE WHEN $7 THEN decode('000000000000000000000000', 'hex') ELSE payload_nonce END
 		WHERE id = $1 AND processing_claim_id = $2 AND status = 'processing'
 		AND processing_heartbeat_at > clock_timestamp() - $6::interval`,
-		item.ID, item.ClaimID, status, nextAttemptAt, message, processingLease, terminal)
+		item.ID, item.ClaimID, status, nextAttemptAt, message, ProcessingLease, terminal)
 	if err != nil {
 		return terminal, false, err
 	}
@@ -445,7 +445,7 @@ func (consumer *Consumer) recordFailure(
 		return terminal, false, tx.Commit(ctx)
 	}
 	if !terminal {
-		if err := consumer.queue.insertEvent(ctx, tx, item.ID, nextAttemptAt); err != nil {
+		if err := insertEvent(ctx, tx, item.ID, nextAttemptAt); err != nil {
 			return terminal, false, err
 		}
 	}

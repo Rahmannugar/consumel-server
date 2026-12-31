@@ -62,7 +62,7 @@ func (consumer *Consumer) heartbeat(ctx context.Context, item delivery) error {
 				SET processing_heartbeat_at = clock_timestamp()
 				WHERE id = $1 AND processing_claim_id = $2 AND status = 'processing'
 				AND processing_heartbeat_at > clock_timestamp() - $3::interval
-				AND expires_at > clock_timestamp()`, item.ID, item.ClaimID, processingLease)
+				AND expires_at > clock_timestamp()`, item.ID, item.ClaimID, ProcessingLease)
 			cancel()
 			if ctx.Err() != nil {
 				return nil
@@ -99,7 +99,7 @@ func (consumer *Consumer) prepare(ctx context.Context, item delivery) (Payload, 
 		SET encrypted_payload = $3, payload_nonce = $4
 		WHERE id = $1 AND processing_claim_id = $2 AND status = 'processing'
 		AND processing_heartbeat_at > clock_timestamp() - $5::interval
-		AND expires_at > clock_timestamp()`, item.ID, item.ClaimID, ciphertext, nonce, processingLease)
+		AND expires_at > clock_timestamp()`, item.ID, item.ClaimID, ciphertext, nonce, ProcessingLease)
 	if err != nil {
 		return Payload{}, fmt.Errorf("%w: persist rendering: %w", errLeaseLost, err)
 	}
