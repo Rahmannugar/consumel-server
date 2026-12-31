@@ -16,12 +16,13 @@ const acceptConsumptionOperation = `-- name: AcceptConsumptionOperation :one
 UPDATE consumption_operations
 SET
     status = 'accepted',
+    reset_version = COALESCE((SELECT b.reset_version FROM balances b WHERE b.id = $2), 0),
     balance_id = $2,
     balance_debited = $3,
     resulting_balance = $4,
     billable = $5
-WHERE id = $1
-RETURNING id, project_environment_id, idempotency_key, request_customer_id, request_meter_key, requested_quantity, customer_id, meter_id, meter_type, status, denial_reason, balance_id, balance_debited, resulting_balance, billable, created_at, replay_count, last_replayed_at, source_api_key_id
+WHERE consumption_operations.id = $1
+RETURNING id, project_environment_id, idempotency_key, request_customer_id, request_meter_key, requested_quantity, customer_id, meter_id, meter_type, status, denial_reason, balance_id, balance_debited, resulting_balance, billable, created_at, replay_count, last_replayed_at, source_api_key_id, reset_version
 `
 
 type AcceptConsumptionOperationParams struct {
@@ -61,6 +62,7 @@ func (q *Queries) AcceptConsumptionOperation(ctx context.Context, arg AcceptCons
 		&i.ReplayCount,
 		&i.LastReplayedAt,
 		&i.SourceApiKeyID,
+		&i.ResetVersion,
 	)
 	return i, err
 }
@@ -97,7 +99,7 @@ func (q *Queries) ActiveConsumptionMeter(ctx context.Context, arg ActiveConsumpt
 }
 
 const balanceForConsumption = `-- name: BalanceForConsumption :one
-SELECT id, project_environment_id, customer_id, meter_id, quantity, created_at, updated_at
+SELECT id, project_environment_id, customer_id, meter_id, quantity, created_at, updated_at, reset_version
 FROM balances
 WHERE project_environment_id = $1
   AND customer_id = $2
@@ -122,6 +124,7 @@ func (q *Queries) BalanceForConsumption(ctx context.Context, arg BalanceForConsu
 		&i.Quantity,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ResetVersion,
 	)
 	return i, err
 }
@@ -142,7 +145,7 @@ INSERT INTO consumption_operations (
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (project_environment_id, idempotency_key)
 DO NOTHING
-RETURNING id, project_environment_id, idempotency_key, request_customer_id, request_meter_key, requested_quantity, customer_id, meter_id, meter_type, status, denial_reason, balance_id, balance_debited, resulting_balance, billable, created_at, replay_count, last_replayed_at, source_api_key_id
+RETURNING id, project_environment_id, idempotency_key, request_customer_id, request_meter_key, requested_quantity, customer_id, meter_id, meter_type, status, denial_reason, balance_id, balance_debited, resulting_balance, billable, created_at, replay_count, last_replayed_at, source_api_key_id, reset_version
 `
 
 type ClaimConsumptionOperationParams struct {
@@ -192,12 +195,13 @@ func (q *Queries) ClaimConsumptionOperation(ctx context.Context, arg ClaimConsum
 		&i.ReplayCount,
 		&i.LastReplayedAt,
 		&i.SourceApiKeyID,
+		&i.ResetVersion,
 	)
 	return i, err
 }
 
 const consumptionOperationByIdempotencyKey = `-- name: ConsumptionOperationByIdempotencyKey :one
-SELECT id, project_environment_id, idempotency_key, request_customer_id, request_meter_key, requested_quantity, customer_id, meter_id, meter_type, status, denial_reason, balance_id, balance_debited, resulting_balance, billable, created_at, replay_count, last_replayed_at, source_api_key_id
+SELECT id, project_environment_id, idempotency_key, request_customer_id, request_meter_key, requested_quantity, customer_id, meter_id, meter_type, status, denial_reason, balance_id, balance_debited, resulting_balance, billable, created_at, replay_count, last_replayed_at, source_api_key_id, reset_version
 FROM consumption_operations
 WHERE project_environment_id = $1
   AND idempotency_key = $2
@@ -231,6 +235,7 @@ func (q *Queries) ConsumptionOperationByIdempotencyKey(ctx context.Context, arg 
 		&i.ReplayCount,
 		&i.LastReplayedAt,
 		&i.SourceApiKeyID,
+		&i.ResetVersion,
 	)
 	return i, err
 }
@@ -243,7 +248,7 @@ SET
     balance_id = $2,
     resulting_balance = $3
 WHERE id = $1
-RETURNING id, project_environment_id, idempotency_key, request_customer_id, request_meter_key, requested_quantity, customer_id, meter_id, meter_type, status, denial_reason, balance_id, balance_debited, resulting_balance, billable, created_at, replay_count, last_replayed_at, source_api_key_id
+RETURNING id, project_environment_id, idempotency_key, request_customer_id, request_meter_key, requested_quantity, customer_id, meter_id, meter_type, status, denial_reason, balance_id, balance_debited, resulting_balance, billable, created_at, replay_count, last_replayed_at, source_api_key_id, reset_version
 `
 
 type DenyConsumptionOperationParams struct {
@@ -275,6 +280,7 @@ func (q *Queries) DenyConsumptionOperation(ctx context.Context, arg DenyConsumpt
 		&i.ReplayCount,
 		&i.LastReplayedAt,
 		&i.SourceApiKeyID,
+		&i.ResetVersion,
 	)
 	return i, err
 }
@@ -348,7 +354,7 @@ const recordConsumptionReplay = `-- name: RecordConsumptionReplay :one
 UPDATE consumption_operations
 SET replay_count = replay_count + 1, last_replayed_at = now()
 WHERE id = $1
-RETURNING id, project_environment_id, idempotency_key, request_customer_id, request_meter_key, requested_quantity, customer_id, meter_id, meter_type, status, denial_reason, balance_id, balance_debited, resulting_balance, billable, created_at, replay_count, last_replayed_at, source_api_key_id
+RETURNING id, project_environment_id, idempotency_key, request_customer_id, request_meter_key, requested_quantity, customer_id, meter_id, meter_type, status, denial_reason, balance_id, balance_debited, resulting_balance, billable, created_at, replay_count, last_replayed_at, source_api_key_id, reset_version
 `
 
 func (q *Queries) RecordConsumptionReplay(ctx context.Context, id uuid.UUID) (ConsumptionOperation, error) {
@@ -374,6 +380,7 @@ func (q *Queries) RecordConsumptionReplay(ctx context.Context, id uuid.UUID) (Co
 		&i.ReplayCount,
 		&i.LastReplayedAt,
 		&i.SourceApiKeyID,
+		&i.ResetVersion,
 	)
 	return i, err
 }

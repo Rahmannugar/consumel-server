@@ -42,6 +42,15 @@ func (q *Queries) ActiveEntitlementSummary(ctx context.Context, balanceID uuid.U
 	return i, err
 }
 
+const advanceBalanceReset = `-- name: AdvanceBalanceReset :exec
+UPDATE balances SET reset_version = reset_version + 1 WHERE id = $1
+`
+
+func (q *Queries) AdvanceBalanceReset(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, advanceBalanceReset, id)
+	return err
+}
+
 const balanceByPublicKeys = `-- name: BalanceByPublicKeys :one
 SELECT
     b.id,
@@ -117,7 +126,7 @@ func (q *Queries) BalanceByPublicKeys(ctx context.Context, arg BalanceByPublicKe
 }
 
 const balanceForUpdate = `-- name: BalanceForUpdate :one
-SELECT id, project_environment_id, customer_id, meter_id, quantity, created_at, updated_at
+SELECT id, project_environment_id, customer_id, meter_id, quantity, created_at, updated_at, reset_version
 FROM balances
 WHERE balances.id = $1
 FOR UPDATE
@@ -134,6 +143,7 @@ func (q *Queries) BalanceForUpdate(ctx context.Context, id uuid.UUID) (Balance, 
 		&i.Quantity,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ResetVersion,
 	)
 	return i, err
 }
@@ -312,7 +322,7 @@ INSERT INTO balances (id, project_environment_id, customer_id, meter_id, quantit
 VALUES ($1, $2, $3, $4, 0)
 ON CONFLICT (project_environment_id, customer_id, meter_id)
 DO UPDATE SET customer_id = EXCLUDED.customer_id
-RETURNING id, project_environment_id, customer_id, meter_id, quantity, created_at, updated_at
+RETURNING id, project_environment_id, customer_id, meter_id, quantity, created_at, updated_at, reset_version
 `
 
 type EnsureBalanceParams struct {
@@ -338,6 +348,7 @@ func (q *Queries) EnsureBalance(ctx context.Context, arg EnsureBalanceParams) (B
 		&i.Quantity,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ResetVersion,
 	)
 	return i, err
 }
@@ -483,6 +494,13 @@ WITH target_balance AS (
     ) removed ON true
     WHERE bo.balance_id = (SELECT id FROM target_balance)
       AND bo.resulting_quantity IS NOT NULL
+
+    UNION ALL
+
+    SELECT r.id, r.created_at, 'reconciliation'::text, r.restored_quantity,
+           r.resulting_quantity, NULL::timestamptz, r.source_type, r.source_id
+    FROM consumption_reconciliations r
+    WHERE r.balance_id = (SELECT id FROM target_balance)
 
     UNION ALL
 
@@ -857,7 +875,7 @@ SET
     ),
     updated_at = now()
 WHERE balances.id = $1
-RETURNING id, project_environment_id, customer_id, meter_id, quantity, created_at, updated_at
+RETURNING id, project_environment_id, customer_id, meter_id, quantity, created_at, updated_at, reset_version
 `
 
 func (q *Queries) RefreshBalanceProjection(ctx context.Context, id uuid.UUID) (Balance, error) {
@@ -871,6 +889,7 @@ func (q *Queries) RefreshBalanceProjection(ctx context.Context, id uuid.UUID) (B
 		&i.Quantity,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ResetVersion,
 	)
 	return i, err
 }

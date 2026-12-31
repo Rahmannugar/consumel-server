@@ -51,7 +51,7 @@ func (repository *OperationRepository) List(
 			last := operations[len(operations)-1]
 			return operations, &consumptionmodels.OperationListCursor{CreatedAt: last.CreatedAt, ID: last.ID}, nil
 		}
-		operations = append(operations, operationModel(row))
+		operations = append(operations, operationModel(row.ConsumptionOperation, row.Reconciled))
 	}
 	return operations, nil, nil
 }
@@ -67,12 +67,12 @@ func (repository *OperationRepository) Get(
 	if err != nil {
 		return consumptionmodels.Operation{}, err
 	}
-	return operationModel(row), nil
+	return operationModel(row.ConsumptionOperation, row.Reconciled), nil
 }
 
-func operationModel(row consumptiondb.ConsumptionOperation) consumptionmodels.Operation {
+func operationModel(row consumptiondb.ConsumptionOperation, reconciled bool) consumptionmodels.Operation {
 	return consumptionmodels.Operation{
-		ID: row.ID, CustomerID: row.RequestCustomerID, MeterKey: row.RequestMeterKey,
+		Reconciled: reconciled, ID: row.ID, CustomerID: row.RequestCustomerID, MeterKey: row.RequestMeterKey,
 		Quantity: row.RequestedQuantity, MeterType: metermodels.MeterType(row.MeterType),
 		Status: consumptionmodels.OperationStatus(row.Status), DenialReason: row.DenialReason,
 		BalanceDebited: row.BalanceDebited, RemainingBalance: row.ResultingBalance,

@@ -48,7 +48,7 @@ func (source *OperationSource) Read(
 			if err != nil {
 				return nil, latest, err
 			}
-			if event.Type != "usage.consumed.v1" && event.Type != "usage.denied.v1" {
+			if event.Type != "usage.consumed.v1" && event.Type != "usage.denied.v1" && event.Type != "usage.reconciled.v1" {
 				continue
 			}
 			var payload struct {

@@ -23,6 +23,20 @@ balance; hybrid consumption debits available units and accepts the remainder.
 Accepted and denied decisions are durable, and only accepted Live operations
 are billable. Providers, publication, and analytics stay outside the transaction.
 
+## Reconciliation
+
+A read-only snapshot previews a full correction. The write locks the scoped
+operation and checks its unique receipt before locking the balance. Each exact
+set advances a version under that lock. A debit captures the version so a later
+set can be detected even if transaction start times are out of order. Migration
+028 treats pre-existing debits on previously reset balances conservatively.
+
+After applying due renewals, the transaction restores only unexpired original
+allocations, updates the projection and writes the receipt and
+`usage.reconciled.v1` together. Unverifiable allocations, a reset or overflow
+block restoration. A repeated reason returns the stored outcome. The original
+usage decision, gross totals and billable flag remain unchanged.
+
 ## Recurring customer allowances
 
 Each balance may have one policy. Schedules use a count of UTC minutes, hours, days, weeks, months, or years,

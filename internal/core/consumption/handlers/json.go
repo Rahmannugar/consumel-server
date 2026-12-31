@@ -87,7 +87,7 @@ func operationJSON(operation consumptionmodels.Operation) openapi.UsageOperation
 		MeterType: string(operation.MeterType), Status: string(operation.Status),
 		DenialReason: operation.DenialReason, BalanceDebited: operation.BalanceDebited,
 		RemainingBalance: operation.RemainingBalance, Billable: operation.Billable,
-		ReplayCount: operation.ReplayCount, LastReplayedAt: operation.LastReplayedAt,
+		Reconciled: operation.Reconciled, ReplayCount: operation.ReplayCount, LastReplayedAt: operation.LastReplayedAt,
 		CreatedAt: operation.CreatedAt,
 	}
 }

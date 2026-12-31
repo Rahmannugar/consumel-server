@@ -73,11 +73,12 @@ VALUES ($1, $2, $3);
 UPDATE consumption_operations
 SET
     status = 'accepted',
+    reset_version = COALESCE((SELECT b.reset_version FROM balances b WHERE b.id = $2), 0),
     balance_id = $2,
     balance_debited = $3,
     resulting_balance = $4,
     billable = $5
-WHERE id = $1
+WHERE consumption_operations.id = $1
 RETURNING *;
 
 -- name: DenyConsumptionOperation :one

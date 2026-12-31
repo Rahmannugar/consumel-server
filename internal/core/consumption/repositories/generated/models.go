@@ -61,6 +61,7 @@ type Balance struct {
 	Quantity             int64
 	CreatedAt            pgtype.Timestamptz
 	UpdatedAt            pgtype.Timestamptz
+	ResetVersion         int64
 }
 
 type BalanceOperation struct {
@@ -105,6 +106,7 @@ type ConsumptionOperation struct {
 	ReplayCount          int64
 	LastReplayedAt       pgtype.Timestamptz
 	SourceApiKeyID       pgtype.UUID
+	ResetVersion         int64
 }
 
 type EntitlementGrant struct {

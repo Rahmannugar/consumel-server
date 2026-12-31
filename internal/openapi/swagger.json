@@ -600,6 +600,85 @@
                     "MeterTypeHybrid"
                 ]
             },
+            "models.Reconciliation": {
+                "properties": {
+                    "eventId": {
+                        "example": "019ab023-1e98-74de-b498-8fae0a9925e7",
+                        "format": "uuid",
+                        "type": "string"
+                    },
+                    "expiredQuantity": {
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "quantity": {
+                        "example": 10,
+                        "type": "integer"
+                    },
+                    "reason": {
+                        "example": "Export failed after authorization",
+                        "type": "string"
+                    },
+                    "reconciledAt": {
+                        "example": "2026-09-30T12:15:00Z",
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "restoredQuantity": {
+                        "example": 6,
+                        "type": "integer"
+                    },
+                    "reviewCode": {
+                        "enum": [
+                            "allocation_missing",
+                            "balance_reset",
+                            "overflow"
+                        ],
+                        "type": "string"
+                    },
+                    "sourceId": {
+                        "example": "019ab023-1e98-74de-b498-8fae0a9925e8",
+                        "format": "uuid",
+                        "type": "string"
+                    },
+                    "sourceType": {
+                        "enum": [
+                            "api_key",
+                            "dashboard_user"
+                        ],
+                        "example": "dashboard_user",
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "eligible",
+                            "reconciled",
+                            "review_required"
+                        ],
+                        "example": "reconciled",
+                        "type": "string"
+                    },
+                    "unfundedQuantity": {
+                        "example": 3,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "models.ReconciliationRequest": {
+                "properties": {
+                    "reason": {
+                        "example": "Export failed after authorization",
+                        "maxLength": 240,
+                        "minLength": 1,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "reason"
+                ],
+                "type": "object"
+            },
             "models.Segment": {
                 "properties": {
                     "id": {
@@ -1454,7 +1533,8 @@
                             "set",
                             "usage",
                             "expiration",
-                            "allowance"
+                            "allowance",
+                            "reconciliation"
                         ],
                         "example": "usage",
                         "type": "string"
@@ -3757,6 +3837,135 @@
                 ],
                 "type": "object"
             },
+            "openapi.ReconciliationBlocked": {
+                "properties": {
+                    "error": {
+                        "$ref": "#/components/schemas/openapi.ReconciliationBlockedError"
+                    }
+                },
+                "required": [
+                    "error"
+                ],
+                "type": "object"
+            },
+            "openapi.ReconciliationBlockedError": {
+                "properties": {
+                    "code": {
+                        "enum": [
+                            "reconciliation_denied",
+                            "reconciliation_review_required",
+                            "reconciliation_conflict",
+                            "environment_inactive"
+                        ],
+                        "example": "reconciliation_denied",
+                        "type": "string"
+                    },
+                    "message": {
+                        "example": "Denied usage cannot be reconciled.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "message"
+                ],
+                "type": "object"
+            },
+            "openapi.ReconciliationFailed": {
+                "properties": {
+                    "error": {
+                        "$ref": "#/components/schemas/openapi.ReconciliationFailedError"
+                    }
+                },
+                "required": [
+                    "error"
+                ],
+                "type": "object"
+            },
+            "openapi.ReconciliationFailedError": {
+                "properties": {
+                    "code": {
+                        "enum": [
+                            "reconciliation_failed"
+                        ],
+                        "example": "reconciliation_failed",
+                        "type": "string"
+                    },
+                    "message": {
+                        "example": "Consumel could not process the reconciliation. Check its status before retrying.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "message"
+                ],
+                "type": "object"
+            },
+            "openapi.ReconciliationInvalid": {
+                "properties": {
+                    "error": {
+                        "$ref": "#/components/schemas/openapi.ReconciliationInvalidError"
+                    }
+                },
+                "required": [
+                    "error"
+                ],
+                "type": "object"
+            },
+            "openapi.ReconciliationInvalidError": {
+                "properties": {
+                    "code": {
+                        "enum": [
+                            "invalid_request",
+                            "invalid_reconciliation"
+                        ],
+                        "example": "invalid_request",
+                        "type": "string"
+                    },
+                    "message": {
+                        "example": "Choose a valid usage event ID.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "message"
+                ],
+                "type": "object"
+            },
+            "openapi.ReconciliationMissing": {
+                "properties": {
+                    "error": {
+                        "$ref": "#/components/schemas/openapi.ReconciliationMissingError"
+                    }
+                },
+                "required": [
+                    "error"
+                ],
+                "type": "object"
+            },
+            "openapi.ReconciliationMissingError": {
+                "properties": {
+                    "code": {
+                        "enum": [
+                            "event_not_found",
+                            "project_environment_not_found"
+                        ],
+                        "example": "event_not_found",
+                        "type": "string"
+                    },
+                    "message": {
+                        "example": "This event is unavailable in this environment.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "message"
+                ],
+                "type": "object"
+            },
             "openapi.RecurringAllowance": {
                 "properties": {
                     "assignedPlan": {
@@ -4474,6 +4683,10 @@
                         "minimum": 1,
                         "type": "integer"
                     },
+                    "reconciled": {
+                        "example": false,
+                        "type": "boolean"
+                    },
                     "remainingBalance": {
                         "example": 9500,
                         "format": "int64",
@@ -4506,6 +4719,7 @@
                     "meterKey",
                     "meterType",
                     "quantity",
+                    "reconciled",
                     "remainingBalance",
                     "replayCount",
                     "status"
@@ -8902,6 +9116,201 @@
                 "summary": "List adjustments, usage debits, and expirations for one customer and meter balance.",
                 "tags": [
                     "Balances"
+                ]
+            }
+        },
+        "/v1/events/{eventId}/reconciliation": {
+            "get": {
+                "description": "An eligible event can be reconciled after a confirmed application failure. Reconciled events return the saved correction. For review_required, inspect reviewCode and the balance history before proceeding.",
+                "parameters": [
+                    {
+                        "description": "The event ID returned by consume.",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.Reconciliation"
+                                }
+                            }
+                        },
+                        "description": "Current eligibility or the recorded correction."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid path parameters."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationMissing"
+                                }
+                            }
+                        },
+                        "description": "The event or environment is unavailable."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationBlocked"
+                                }
+                            }
+                        },
+                        "description": "Denied usage cannot be reconciled."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationFailed"
+                                }
+                            }
+                        },
+                        "description": "Consumel could not process the request."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "Inspect reconciliation status for an accepted event.",
+                "tags": [
+                    "Reconciliation"
+                ]
+            },
+            "put": {
+                "description": "The event ID identifies one correction. Retrying with the same trimmed reason returns the recorded result. A different reason conflicts. Reconciliation preserves original gross usage and creates no additional billable operation. If the response is lost, read the status before retrying.",
+                "parameters": [
+                    {
+                        "description": "The event ID returned by consume.",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/models.ReconciliationRequest",
+                                "summary": "request",
+                                "description": "The application failure reason, 1 to 240 characters after trimming."
+                            }
+                        }
+                    },
+                    "description": "The application failure reason, 1 to 240 characters after trimming.",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.Reconciliation"
+                                }
+                            }
+                        },
+                        "description": "The recorded correction.",
+                        "headers": {
+                            "Idempotency-Replayed": {
+                                "description": "Present with the value true for a replay of a committed correction.",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid path parameters or request body."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.InvalidAPIKey"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationMissing"
+                                }
+                            }
+                        },
+                        "description": "The event or environment is unavailable."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationBlocked"
+                                }
+                            }
+                        },
+                        "description": "Denied usage, a conflicting reason, or a balance requiring review prevents reconciliation."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationFailed"
+                                }
+                            }
+                        },
+                        "description": "Consumel could not process the request."
+                    }
+                },
+                "security": [
+                    {
+                        "projectAPIKey": []
+                    }
+                ],
+                "summary": "Reconcile accepted usage after a failed application action.",
+                "tags": [
+                    "Reconciliation"
                 ]
             }
         },
@@ -13798,6 +14207,253 @@
                     }
                 ],
                 "summary": "Stream newly persisted usage operations to the signed-in project workspace.",
+                "tags": [
+                    "Dashboard Events"
+                ]
+            }
+        },
+        "/v1/projects/{projectId}/environments/{environment}/events/{eventId}/reconciliation": {
+            "get": {
+                "description": "An eligible event can be reconciled after a confirmed application failure. Reconciled events return the saved correction. For review_required, inspect reviewCode and the balance history before proceeding.",
+                "parameters": [
+                    {
+                        "description": "The selected project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The selected project environment.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The event ID returned by consume.",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.Reconciliation"
+                                }
+                            }
+                        },
+                        "description": "Current eligibility or the recorded correction."
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid path parameters."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationMissing"
+                                }
+                            }
+                        },
+                        "description": "The event or environment is unavailable."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationBlocked"
+                                }
+                            }
+                        },
+                        "description": "Denied usage cannot be reconciled. Live must be active."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationFailed"
+                                }
+                            }
+                        },
+                        "description": "Consumel could not process the request."
+                    }
+                },
+                "security": [
+                    {
+                        "productionCookieSession": []
+                    },
+                    {
+                        "localCookieSession": []
+                    }
+                ],
+                "summary": "Inspect reconciliation status for an accepted event.",
+                "tags": [
+                    "Dashboard Events"
+                ]
+            },
+            "put": {
+                "description": "The event ID identifies one correction. Retrying with the same trimmed reason returns the recorded result. A different reason conflicts. Reconciliation preserves original gross usage and creates no additional billable operation. If the response is lost, read the status before retrying.",
+                "parameters": [
+                    {
+                        "description": "The selected project ID.",
+                        "in": "path",
+                        "name": "projectId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The selected project environment.",
+                        "in": "path",
+                        "name": "environment",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "sandbox",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The event ID returned by consume.",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/models.ReconciliationRequest",
+                                "summary": "request",
+                                "description": "The application failure reason, 1 to 240 characters after trimming."
+                            }
+                        }
+                    },
+                    "description": "The application failure reason, 1 to 240 characters after trimming.",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/models.Reconciliation"
+                                }
+                            }
+                        },
+                        "description": "The recorded correction.",
+                        "headers": {
+                            "Idempotency-Replayed": {
+                                "description": "Present with the value true for a replay of a committed correction.",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationInvalid"
+                                }
+                            }
+                        },
+                        "description": "Invalid path parameters or request body."
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.NotAuthenticated"
+                                }
+                            }
+                        },
+                        "description": "Authentication is required."
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationMissing"
+                                }
+                            }
+                        },
+                        "description": "The event or environment is unavailable."
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationBlocked"
+                                }
+                            }
+                        },
+                        "description": "Denied usage, a conflicting reason, or a balance requiring review prevents reconciliation. Live must be active."
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/openapi.ReconciliationFailed"
+                                }
+                            }
+                        },
+                        "description": "Consumel could not process the request."
+                    }
+                },
+                "security": [
+                    {
+                        "productionCookieSession": []
+                    },
+                    {
+                        "localCookieSession": []
+                    }
+                ],
+                "summary": "Reconcile accepted usage after a failed application action.",
                 "tags": [
                     "Dashboard Events"
                 ]

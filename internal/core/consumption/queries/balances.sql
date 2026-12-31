@@ -53,6 +53,9 @@ ON CONFLICT (project_environment_id, customer_id, meter_id)
 DO UPDATE SET customer_id = EXCLUDED.customer_id
 RETURNING *;
 
+-- name: AdvanceBalanceReset :exec
+UPDATE balances SET reset_version = reset_version + 1 WHERE id = $1;
+
 -- name: BalanceForUpdate :one
 SELECT *
 FROM balances
@@ -302,6 +305,13 @@ WITH target_balance AS (
     ) removed ON true
     WHERE bo.balance_id = (SELECT id FROM target_balance)
       AND bo.resulting_quantity IS NOT NULL
+
+    UNION ALL
+
+    SELECT r.id, r.created_at, 'reconciliation'::text, r.restored_quantity,
+           r.resulting_quantity, NULL::timestamptz, r.source_type, r.source_id
+    FROM consumption_reconciliations r
+    WHERE r.balance_id = (SELECT id FROM target_balance)
 
     UNION ALL
 

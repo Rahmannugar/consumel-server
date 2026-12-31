@@ -72,6 +72,12 @@ Sets one customer and meter balance to an exact quantity in the project environm
 ### `POST /v1/consume`
 Atomically accepts usage for an active meter, persists the usage event and outbox record, and applies the meter type's balance behavior in the project environment authenticated by the API key.
 
+### GET /v1/events/{eventId}/reconciliation
+Returns reconciliation eligibility, a review reason, or the recorded correction for one accepted event in this environment.
+
+### PUT /v1/events/{eventId}/reconciliation
+Reconciles an accepted event once after the application action fails, preserving gross usage and adding no billable operation.
+
 ### `GET /v1/analytics`
 Returns bounded hourly or daily usage analytics for the project environment authenticated by the API key, optionally scoped to one customer or meter.
 
@@ -148,6 +154,12 @@ Sets one customer and meter balance to an exact quantity from the signed-in proj
 
 ### `GET /v1/projects/{projectId}/environments/{environment}/events`
 Returns cursor-paginated accepted and denied usage operations for dashboard inspection, optionally scoped to one customer or meter.
+
+### GET /v1/projects/{projectId}/environments/{environment}/events/{eventId}/reconciliation
+Returns reconciliation eligibility, a review reason, or the recorded correction for one accepted event in this environment.
+
+### PUT /v1/projects/{projectId}/environments/{environment}/events/{eventId}/reconciliation
+Reconciles an accepted event once after the application action fails, preserving gross usage and adding no billable operation.
 
 ### `GET /v1/projects/{projectId}/environments/{environment}/events/stream`
 Streams newly persisted usage operations to the signed-in project workspace with reconnect cursors.

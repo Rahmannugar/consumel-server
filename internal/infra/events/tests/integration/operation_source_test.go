@@ -30,16 +30,18 @@ func TestOperationSourceFiltersAndAdvancesPastUnrelatedEvents(t *testing.T) {
 	}
 
 	payload := `{"projectEnvironmentId":"` + environmentID.String() + `","usageEventId":"` + operationID.String() + `"}`
-	usageCursor := addStreamEvent(t, client, "usage.consumed.v1", operationID, payload)
-	notices, cursor, err = source.Read(t.Context(), cursor, time.Millisecond)
-	if err != nil {
-		t.Fatalf("read usage event: %v", err)
-	}
-	if len(notices) != 1 || cursor != usageCursor {
-		t.Fatalf("usage read returned %d notices and cursor %q, want 1 and %q", len(notices), cursor, usageCursor)
-	}
-	if notices[0].ProjectEnvironmentID != environmentID || notices[0].OperationID != operationID {
-		t.Fatalf("usage notice = %#v", notices[0])
+	for _, kind := range []string{"usage.consumed.v1", "usage.reconciled.v1"} {
+		usageCursor := addStreamEvent(t, client, kind, operationID, payload)
+		notices, cursor, err = source.Read(t.Context(), cursor, time.Millisecond)
+		if err != nil {
+			t.Fatalf("read usage event: %v", err)
+		}
+		if len(notices) != 1 || cursor != usageCursor {
+			t.Fatalf("usage read returned %d notices and cursor %q, want 1 and %q", len(notices), cursor, usageCursor)
+		}
+		if notices[0].ProjectEnvironmentID != environmentID || notices[0].OperationID != operationID {
+			t.Fatalf("usage notice = %#v", notices[0])
+		}
 	}
 }
 

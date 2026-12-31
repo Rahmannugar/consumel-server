@@ -300,7 +300,7 @@ type Balance struct {
 type BalanceActivity struct {
 	ExpiresAt         *time.Time `json:"expiresAt" validate:"required" format:"date-time"`
 	ID                uuid.UUID  `json:"id" validate:"required" example:"0199aa81-ce8c-73bf-a880-8e84654b9a71" format:"uuid"`
-	Kind              string     `json:"kind" validate:"required" example:"usage" enums:"add,set,usage,expiration,allowance"`
+	Kind              string     `json:"kind" validate:"required" example:"usage" enums:"add,set,usage,expiration,allowance,reconciliation"`
 	OccurredAt        time.Time  `json:"occurredAt" validate:"required" example:"2026-09-29T12:00:00Z" format:"date-time"`
 	QuantityChange    int64      `json:"quantityChange" validate:"required" example:"-500" format:"int64"`
 	ResultingQuantity *int64     `json:"resultingQuantity" validate:"required,min=0" example:"7000" format:"int64"`
@@ -354,6 +354,7 @@ type UsageOperation struct {
 	MeterType        string     `json:"meterType" validate:"required" example:"prepaid" enums:"prepaid,postpaid,hybrid"`
 	Quantity         int64      `json:"quantity" validate:"required,min=1" example:"500" format:"int64"`
 	RemainingBalance *int64     `json:"remainingBalance" validate:"required,min=0" example:"9500" format:"int64"`
+	Reconciled       bool       `json:"reconciled" validate:"required" example:"false"`
 	ReplayCount      int64      `json:"replayCount" validate:"required,min=0" example:"1" format:"int64"`
 	Status           string     `json:"status" validate:"required" example:"accepted" enums:"accepted,denied"`
 }

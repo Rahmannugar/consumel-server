@@ -136,6 +136,9 @@ func run() (runError error) {
 	consumeService := consumptionservices.NewConsumeService(
 		consumptionrepositories.NewConsumeRepository(databasePool),
 	)
+	reconciliationService := consumptionservices.NewReconciliationService(
+		consumptionrepositories.NewReconciliationRepository(databasePool),
+	)
 	operationService := consumptionservices.NewOperationService(
 		consumptionrepositories.NewOperationRepository(databasePool),
 		events.NewOperationSource(redisClient),
@@ -157,6 +160,7 @@ func run() (runError error) {
 		allowanceService,
 		allowancePlanService,
 		consumeService,
+		reconciliationService,
 		operationService,
 		analyticsService,
 		logger,

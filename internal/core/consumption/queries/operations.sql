@@ -1,10 +1,12 @@
 -- name: ListConsumptionOperations :many
-SELECT *
-FROM consumption_operations
+SELECT sqlc.embed(co), EXISTS (
+    SELECT FROM consumption_reconciliations r WHERE r.operation_id = co.id
+) AS reconciled
+FROM consumption_operations co
 WHERE project_environment_id = sqlc.arg(project_environment_id)
   AND status <> 'pending'
-  AND created_at >= sqlc.arg(from_time)
-  AND created_at < sqlc.arg(to_time)
+  AND co.created_at >= sqlc.arg(from_time)
+  AND co.created_at < sqlc.arg(to_time)
   AND (
       sqlc.arg(status_filter)::text = ''
       OR status = sqlc.arg(status_filter)::text
@@ -19,19 +21,21 @@ WHERE project_environment_id = sqlc.arg(project_environment_id)
   )
   AND (
       sqlc.narg(cursor_created_at)::timestamptz IS NULL
-      OR (created_at, id) < (
+      OR (co.created_at, co.id) < (
           sqlc.narg(cursor_created_at)::timestamptz,
           sqlc.narg(cursor_id)::uuid
       )
   )
-ORDER BY created_at DESC, id DESC
+ORDER BY co.created_at DESC, co.id DESC
 LIMIT sqlc.arg(page_size);
 
 -- name: ConsumptionOperationByID :one
-SELECT *
-FROM consumption_operations
+SELECT sqlc.embed(co), EXISTS (
+    SELECT FROM consumption_reconciliations r WHERE r.operation_id = co.id
+) AS reconciled
+FROM consumption_operations co
 WHERE project_environment_id = sqlc.arg(project_environment_id)
-  AND id = sqlc.arg(id)
+  AND co.id = sqlc.arg(id)
   AND status <> 'pending';
 
 -- name: AggregateConsumptionOperations :many

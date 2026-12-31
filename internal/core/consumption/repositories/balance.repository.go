@@ -143,6 +143,9 @@ func (repository *BalanceRepository) Set(
 	if _, err := queries.CaptureEntitlementTime(ctx); err != nil {
 		return consumptionmodels.Balance{}, err
 	}
+	if err := queries.AdvanceBalanceReset(ctx, stored.ID); err != nil {
+		return consumptionmodels.Balance{}, err
+	}
 	if _, err := queries.RecordBalanceSet(ctx, consumptiondb.RecordBalanceSetParams{
 		ID: operationID, ProjectEnvironmentID: projectEnvironmentID,
 		RequestCustomerID: customerID, RequestMeterKey: meterKey, RequestedQuantity: quantity,

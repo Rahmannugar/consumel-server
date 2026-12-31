@@ -90,10 +90,12 @@ func (q *Queries) AggregateConsumptionOperations(ctx context.Context, arg Aggreg
 }
 
 const consumptionOperationByID = `-- name: ConsumptionOperationByID :one
-SELECT id, project_environment_id, idempotency_key, request_customer_id, request_meter_key, requested_quantity, customer_id, meter_id, meter_type, status, denial_reason, balance_id, balance_debited, resulting_balance, billable, created_at, replay_count, last_replayed_at, source_api_key_id
-FROM consumption_operations
+SELECT co.id, co.project_environment_id, co.idempotency_key, co.request_customer_id, co.request_meter_key, co.requested_quantity, co.customer_id, co.meter_id, co.meter_type, co.status, co.denial_reason, co.balance_id, co.balance_debited, co.resulting_balance, co.billable, co.created_at, co.replay_count, co.last_replayed_at, co.source_api_key_id, co.reset_version, EXISTS (
+    SELECT FROM consumption_reconciliations r WHERE r.operation_id = co.id
+) AS reconciled
+FROM consumption_operations co
 WHERE project_environment_id = $1
-  AND id = $2
+  AND co.id = $2
   AND status <> 'pending'
 `
 
@@ -102,40 +104,49 @@ type ConsumptionOperationByIDParams struct {
 	ID                   uuid.UUID
 }
 
-func (q *Queries) ConsumptionOperationByID(ctx context.Context, arg ConsumptionOperationByIDParams) (ConsumptionOperation, error) {
+type ConsumptionOperationByIDRow struct {
+	ConsumptionOperation ConsumptionOperation
+	Reconciled           bool
+}
+
+func (q *Queries) ConsumptionOperationByID(ctx context.Context, arg ConsumptionOperationByIDParams) (ConsumptionOperationByIDRow, error) {
 	row := q.db.QueryRow(ctx, consumptionOperationByID, arg.ProjectEnvironmentID, arg.ID)
-	var i ConsumptionOperation
+	var i ConsumptionOperationByIDRow
 	err := row.Scan(
-		&i.ID,
-		&i.ProjectEnvironmentID,
-		&i.IdempotencyKey,
-		&i.RequestCustomerID,
-		&i.RequestMeterKey,
-		&i.RequestedQuantity,
-		&i.CustomerID,
-		&i.MeterID,
-		&i.MeterType,
-		&i.Status,
-		&i.DenialReason,
-		&i.BalanceID,
-		&i.BalanceDebited,
-		&i.ResultingBalance,
-		&i.Billable,
-		&i.CreatedAt,
-		&i.ReplayCount,
-		&i.LastReplayedAt,
-		&i.SourceApiKeyID,
+		&i.ConsumptionOperation.ID,
+		&i.ConsumptionOperation.ProjectEnvironmentID,
+		&i.ConsumptionOperation.IdempotencyKey,
+		&i.ConsumptionOperation.RequestCustomerID,
+		&i.ConsumptionOperation.RequestMeterKey,
+		&i.ConsumptionOperation.RequestedQuantity,
+		&i.ConsumptionOperation.CustomerID,
+		&i.ConsumptionOperation.MeterID,
+		&i.ConsumptionOperation.MeterType,
+		&i.ConsumptionOperation.Status,
+		&i.ConsumptionOperation.DenialReason,
+		&i.ConsumptionOperation.BalanceID,
+		&i.ConsumptionOperation.BalanceDebited,
+		&i.ConsumptionOperation.ResultingBalance,
+		&i.ConsumptionOperation.Billable,
+		&i.ConsumptionOperation.CreatedAt,
+		&i.ConsumptionOperation.ReplayCount,
+		&i.ConsumptionOperation.LastReplayedAt,
+		&i.ConsumptionOperation.SourceApiKeyID,
+		&i.ConsumptionOperation.ResetVersion,
+		&i.Reconciled,
 	)
 	return i, err
 }
 
 const listConsumptionOperations = `-- name: ListConsumptionOperations :many
-SELECT id, project_environment_id, idempotency_key, request_customer_id, request_meter_key, requested_quantity, customer_id, meter_id, meter_type, status, denial_reason, balance_id, balance_debited, resulting_balance, billable, created_at, replay_count, last_replayed_at, source_api_key_id
-FROM consumption_operations
+SELECT co.id, co.project_environment_id, co.idempotency_key, co.request_customer_id, co.request_meter_key, co.requested_quantity, co.customer_id, co.meter_id, co.meter_type, co.status, co.denial_reason, co.balance_id, co.balance_debited, co.resulting_balance, co.billable, co.created_at, co.replay_count, co.last_replayed_at, co.source_api_key_id, co.reset_version, EXISTS (
+    SELECT FROM consumption_reconciliations r WHERE r.operation_id = co.id
+) AS reconciled
+FROM consumption_operations co
 WHERE project_environment_id = $1
   AND status <> 'pending'
-  AND created_at >= $2
-  AND created_at < $3
+  AND co.created_at >= $2
+  AND co.created_at < $3
   AND (
       $4::text = ''
       OR status = $4::text
@@ -150,12 +161,12 @@ WHERE project_environment_id = $1
   )
   AND (
       $7::timestamptz IS NULL
-      OR (created_at, id) < (
+      OR (co.created_at, co.id) < (
           $7::timestamptz,
           $8::uuid
       )
   )
-ORDER BY created_at DESC, id DESC
+ORDER BY co.created_at DESC, co.id DESC
 LIMIT $9
 `
 
@@ -171,7 +182,12 @@ type ListConsumptionOperationsParams struct {
 	PageSize             int32
 }
 
-func (q *Queries) ListConsumptionOperations(ctx context.Context, arg ListConsumptionOperationsParams) ([]ConsumptionOperation, error) {
+type ListConsumptionOperationsRow struct {
+	ConsumptionOperation ConsumptionOperation
+	Reconciled           bool
+}
+
+func (q *Queries) ListConsumptionOperations(ctx context.Context, arg ListConsumptionOperationsParams) ([]ListConsumptionOperationsRow, error) {
 	rows, err := q.db.Query(ctx, listConsumptionOperations,
 		arg.ProjectEnvironmentID,
 		arg.FromTime,
@@ -187,29 +203,31 @@ func (q *Queries) ListConsumptionOperations(ctx context.Context, arg ListConsump
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ConsumptionOperation
+	var items []ListConsumptionOperationsRow
 	for rows.Next() {
-		var i ConsumptionOperation
+		var i ListConsumptionOperationsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.ProjectEnvironmentID,
-			&i.IdempotencyKey,
-			&i.RequestCustomerID,
-			&i.RequestMeterKey,
-			&i.RequestedQuantity,
-			&i.CustomerID,
-			&i.MeterID,
-			&i.MeterType,
-			&i.Status,
-			&i.DenialReason,
-			&i.BalanceID,
-			&i.BalanceDebited,
-			&i.ResultingBalance,
-			&i.Billable,
-			&i.CreatedAt,
-			&i.ReplayCount,
-			&i.LastReplayedAt,
-			&i.SourceApiKeyID,
+			&i.ConsumptionOperation.ID,
+			&i.ConsumptionOperation.ProjectEnvironmentID,
+			&i.ConsumptionOperation.IdempotencyKey,
+			&i.ConsumptionOperation.RequestCustomerID,
+			&i.ConsumptionOperation.RequestMeterKey,
+			&i.ConsumptionOperation.RequestedQuantity,
+			&i.ConsumptionOperation.CustomerID,
+			&i.ConsumptionOperation.MeterID,
+			&i.ConsumptionOperation.MeterType,
+			&i.ConsumptionOperation.Status,
+			&i.ConsumptionOperation.DenialReason,
+			&i.ConsumptionOperation.BalanceID,
+			&i.ConsumptionOperation.BalanceDebited,
+			&i.ConsumptionOperation.ResultingBalance,
+			&i.ConsumptionOperation.Billable,
+			&i.ConsumptionOperation.CreatedAt,
+			&i.ConsumptionOperation.ReplayCount,
+			&i.ConsumptionOperation.LastReplayedAt,
+			&i.ConsumptionOperation.SourceApiKeyID,
+			&i.ConsumptionOperation.ResetVersion,
+			&i.Reconciled,
 		); err != nil {
 			return nil, err
 		}

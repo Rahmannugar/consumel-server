@@ -13,7 +13,7 @@ import (
 )
 
 const activeAllowanceBalanceForUpdate = `-- name: ActiveAllowanceBalanceForUpdate :one
-SELECT b.id, b.project_environment_id, b.customer_id, b.meter_id, b.quantity, b.created_at, b.updated_at FROM balances b
+SELECT b.id, b.project_environment_id, b.customer_id, b.meter_id, b.quantity, b.created_at, b.updated_at, b.reset_version FROM balances b
 JOIN project_environment_meters m ON m.project_environment_id=b.project_environment_id AND m.meter_id=b.meter_id AND m.archived_at IS NULL
 JOIN project_environments e ON e.id=b.project_environment_id
 JOIN projects p ON p.id=e.project_id
@@ -32,6 +32,7 @@ func (q *Queries) ActiveAllowanceBalanceForUpdate(ctx context.Context, id uuid.U
 		&i.Quantity,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ResetVersion,
 	)
 	return i, err
 }

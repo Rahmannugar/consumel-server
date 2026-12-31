@@ -32,6 +32,7 @@ func newRouter(
 	allowanceService consumptionhandlers.AllowanceService,
 	allowancePlanService consumptionhandlers.AllowancePlanService,
 	consumeService consumptionhandlers.ConsumeService,
+	reconciliationService consumptionhandlers.ReconciliationService,
 	operationService consumptionhandlers.OperationService,
 	analyticsService consumptionhandlers.AnalyticsService,
 	logger *slog.Logger,
@@ -95,6 +96,9 @@ func newRouter(
 		authentication.apiKeyAuthenticator,
 		consumeService,
 		logger,
+	)
+	consumptionhandlers.RegisterReconciliationRoutes(
+		router, authentication.apiKeyAuthenticator, authentication.tenantResolver, projectService, reconciliationService, logger,
 	)
 	operationStreamObserver, err := runtime.NewSSEObserver("operations.stream")
 	if err != nil {

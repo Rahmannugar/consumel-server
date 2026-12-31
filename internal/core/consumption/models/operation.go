@@ -31,6 +31,7 @@ type Operation struct {
 	BalanceDebited   int64
 	RemainingBalance *int64
 	Billable         bool
+	Reconciled       bool
 	ReplayCount      int64
 	LastReplayedAt   *time.Time
 	CreatedAt        time.Time
